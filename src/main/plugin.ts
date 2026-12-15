@@ -1,4 +1,4 @@
-/** The html-to-block-theme plugin installed in Claude Code, and what it says about itself. */
+/** The plugins installed in Claude Code, and what html-to-block-theme says about itself. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Answers, Question } from '@shared/types';
@@ -56,6 +56,8 @@ export async function questions(): Promise<Question[]> {
       return { key, title: setting.title ?? key, description: setting.description ?? '', usual, value: String(own?.inputs?.[key] || usual) };
     });
 }
+
+export const hasKosh = async () => (await plugins()).some((item) => item.id.startsWith('kosh@') && item.enabled);
 
 /** Says what is wrong with an answer before a site is made for it, or null. */
 export async function problemWith(answers: Answers): Promise<string | null> {

@@ -58,12 +58,12 @@ function keyDefinition(key: string): { key: string; code: string; keyCode: numbe
   return { key: name, code: '', keyCode: 0, text: name };
 }
 
-/** Where a screenshot may be written: a PNG file in the site's own folder. */
+/** Where a screenshot may be written: a PNG file in the folder Claude works in. */
 function pngInside(folder: string, file: string): string {
   if (!isAbsolute(file) || extname(file).toLowerCase() !== '.png') throw new Error('`file` is the full path of a .png file.');
   const parent = realpathSync(dirname(file));
   const root = realpathSync(folder);
-  if (parent !== root && !parent.startsWith(root + sep)) throw new Error(`A screenshot can be saved only inside the site's folder, ${folder}.`);
+  if (parent !== root && !parent.startsWith(root + sep)) throw new Error(`A screenshot can be saved only inside the folder this session works in, ${folder}.`);
   const target = join(parent, basename(file));
   if (lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('That file is a link to another one. Give it a name of its own.');
   return target;
@@ -73,7 +73,7 @@ const num = (description?: string) => ({ type: 'number', ...(description ? { des
 const str = (description: string) => ({ type: 'string', description });
 const bool = (description?: string) => ({ type: 'boolean', ...(description ? { description } : {}) });
 
-export function browserTools(browser: Browser, siteDir: string): Tool[] {
+export function browserTools(browser: Browser, folder: string): Tool[] {
   const input = (method: string, params: object) => browser.send(method, params, undefined, INPUT_TIMEOUT_MS).catch((error: Error) => {
     throw new Error(`The page did not take the input (${error.message}).`);
   });
@@ -115,15 +115,15 @@ export function browserTools(browser: Browser, siteDir: string): Tool[] {
       description: 'Capture the page as a PNG image. With no arguments: the viewport, at 1 image pixel per CSS pixel. '
         + '`clip` captures a region in CSS pixels of the viewport, the same coordinates as getBoundingClientRect() in the top page and as the pointer tool (for an element inside a frame, add the frame\'s own rect). It may reach beyond the viewport; nothing scrolls. '
         + '`scale` is image pixels per CSS pixel: with `clip`, 2 to 4 makes a sharp zoom. `fullPage` captures the whole document height (elements sized in vh may stretch while it is taken). '
-        + `The image's long edge is kept within ${MAX_IMAGE_EDGE}px by lowering the scale, and the reply says when that happened. \`file\` also saves the image, anywhere in the site's folder.`,
+        + `The image's long edge is kept within ${MAX_IMAGE_EDGE}px by lowering the scale, and the reply says when that happened. \`file\` also saves the image, anywhere in the folder this session works in.`,
       properties: {
         clip: { type: 'object', description: 'Region to capture, in viewport CSS pixels.', properties: { x: num(), y: num(), width: num(), height: num() }, required: ['x', 'y', 'width', 'height'] },
         scale: num('Image pixels per CSS pixel, up to 8. Default 1.'),
         fullPage: bool('Capture the whole scrollable page instead of the viewport. Ignored with clip.'),
-        file: str('Full path of a .png file in the site\'s folder to save the image to as well.'),
+        file: str('Full path of a .png file, in the folder this session works in, to save the image to as well.'),
       },
       async run({ clip, scale, fullPage, file }: { clip?: { x: number; y: number; width: number; height: number }; scale?: number; fullPage?: boolean; file?: string }) {
-        const saveTo = file === undefined ? null : pngInside(siteDir, file);
+        const saveTo = file === undefined ? null : pngInside(folder, file);
         type Metrics = { cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }; cssContentSize: { width: number; height: number } };
         const { cssVisualViewport: vp, cssContentSize: content } = await browser.send<Metrics>('Page.getLayoutMetrics');
         const dpr = (await browser.value<number>('devicePixelRatio')) || 1;

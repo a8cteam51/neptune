@@ -1,8 +1,15 @@
 /** What the window and the main process say to each other. */
 
+/** What a run starts from, and what it ends with. */
+export type Route = 'html-to-theme' | 'fig-to-html' | 'fig-to-theme';
+export const fromFigma = (route: Route) => route !== 'html-to-theme';
+export const makesTheme = (route: Route) => route !== 'fig-to-html';
+
 export interface Check {
-  id: 'claude' | 'signin' | 'plugin' | 'studio' | 'studio-mcp' | 'python' | 'git' | 'node' | 'kosh';
+  id: 'claude' | 'signin' | 'plugin' | 'fig-plugin' | 'chrome' | 'studio' | 'studio-mcp' | 'python' | 'git' | 'node' | 'kosh';
   label: string;
+  /** The runs that need it. Absent when all do. */
+  routes?: Route[];
   /** `missing` stops a build. `old` and `optional` do not. */
   state: 'ok' | 'missing' | 'old' | 'optional';
   detail: string;
@@ -12,9 +19,10 @@ export interface Check {
 }
 
 export interface Design {
-  /** The folder the person gave. */
+  kind: 'html' | 'figma';
+  /** What the person gave. */
   picked: string;
-  /** The folder that holds the pages, which is what the plugin is given. */
+  /** What the plugin is given: the folder that holds the pages or, for Figma, the .fig file or the folder it was unzipped into. */
   dir: string;
   /** `dir` as a person would write it, with ~ for their home folder. */
   shown: string;
@@ -49,10 +57,28 @@ export interface Question {
 }
 export type Answers = Record<string, string>;
 
+/** What a Figma file leaves to the person. */
+export interface FigmaAnswers {
+  /** The pages or frames to convert, as the person names them. Empty for everything on the file's hand-off page. */
+  frames: string;
+  /** A folder of 1:1 PNG exports, or empty. */
+  exports: string;
+}
+
+/** Where the pages of a Figma file go when no site is made from them. */
+export interface Output {
+  dir: string;
+  shown: string;
+  /** True when it holds pages from an earlier run, which a new one adds to. */
+  hasPages: boolean;
+}
+
 export interface BuildRequest {
+  route: Route;
   designDir: string;
-  /** An existing site's folder, or a name for a new one. */
-  site: { path: string } | { create: string };
+  /** An existing site's folder, a name for a new one or, with no theme to build, the folder the pages go in. */
+  site: { path: string } | { create: string } | { output: string };
+  figma?: FigmaAnswers;
   notes: string;
   answers: Answers;
   /** Claude Code's auto mode: routine commands run without asking. */
@@ -62,10 +88,16 @@ export interface BuildRequest {
 export interface Build {
   /** Claude Code's session id. */
   id: string;
+  route: Route;
   designDir: string;
+  /** The folder Claude works in: the site's or, with no theme to build, the one the pages go in. */
   sitePath: string;
   siteName: string;
+  /** Empty when there is no site. */
   siteUrl: string;
+  figma?: FigmaAnswers;
+  /** Whether Kosh was there to test the pages when the run started. */
+  kosh?: boolean;
   auto: boolean;
   notes: string;
   answers?: Answers;
@@ -77,11 +109,14 @@ export type Activity = 'starting' | 'working' | 'needs-you' | 'waiting' | 'error
 
 export type PageState = 'pending' | 'building' | 'done' | 'recheck';
 export interface Progress {
-  phase: 'not-started' | 'blueprint' | 'foundation' | 'build' | 'verify' | 'kosh' | 'done';
+  /** The first four are for a Figma file, the rest for a theme. */
+  phase: 'not-started' | 'read' | 'write' | 'notes' | 'test-pages' | 'blueprint' | 'foundation' | 'build' | 'verify' | 'kosh' | 'done';
   pages: { name: string; state: PageState }[];
   kosh: string | null;
   koshInstalled: boolean | null;
   hasReport: boolean;
+  /** True once a Figma file has given a page to look at. */
+  hasPages: boolean;
 }
 
 export interface BuildState {
@@ -115,7 +150,10 @@ export interface Api {
   checks(): Promise<Check[]>;
   runFix(id: Check['id']): Promise<void>;
   closeFix(): Promise<void>;
-  pickDesign(): Promise<DesignResult | null>;
+  pickDesign(route: Route): Promise<DesignResult | null>;
+  pickFolder(message: string): Promise<string | null>;
+  /** The folder for a Figma file's pages: beside the file, or in the folder given. */
+  output(design: string, parent?: string): Promise<Output>;
   inspectDesign(path: string): Promise<DesignResult>;
   sites(): Promise<Site[]>;
   questions(): Promise<Question[]>;
@@ -126,7 +164,7 @@ export interface Api {
   stopBuild(): Promise<void>;
   leaveBuild(): Promise<void>;
   current(): Promise<{ build: BuildState | null; fix: FixState | null; picture: BrowserPicture | null }>;
-  open(what: 'site' | 'editor' | 'report' | 'folder'): Promise<void>;
+  open(what: 'site' | 'editor' | 'pages' | 'report' | 'folder'): Promise<void>;
   openLink(url: string): Promise<void>;
   terminalAttach(name: TerminalName): Promise<string>;
   terminalInput(name: TerminalName, data: string): Promise<void>;
@@ -139,7 +177,7 @@ export interface Api {
 }
 
 export const METHODS = [
-  'checks', 'runFix', 'closeFix', 'pickDesign', 'inspectDesign', 'sites', 'questions', 'recent', 'forget',
+  'checks', 'runFix', 'closeFix', 'pickDesign', 'pickFolder', 'output', 'inspectDesign', 'sites', 'questions', 'recent', 'forget',
   'startBuild', 'resumeBuild', 'stopBuild', 'leaveBuild', 'current', 'open', 'openLink',
   'terminalAttach', 'terminalInput', 'terminalResize',
 ] as const;

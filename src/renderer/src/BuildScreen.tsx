@@ -1,31 +1,37 @@
 import { useState } from 'react';
-import type { Activity, BrowserPicture, BuildState, Progress } from '@shared/types';
+import { fromFigma, makesTheme, type Activity, type BrowserPicture, type BuildState, type Progress, type Route } from '@shared/types';
 import { TerminalView } from './TerminalView';
 
-const STAGES: { phase: Progress['phase']; label: string }[] = [
+const DESIGN: { phase: Progress['phase']; label: string }[] = [
+  { phase: 'read', label: 'Read the Figma file' },
+  { phase: 'write', label: 'Write the pages' },
+  { phase: 'notes', label: 'Write the design notes' },
+  { phase: 'test-pages', label: 'Test the pages' },
+];
+const THEME: typeof DESIGN = [
   { phase: 'blueprint', label: 'Plan the theme' },
   { phase: 'foundation', label: 'Set up styles' },
   { phase: 'build', label: 'Build the pages' },
   { phase: 'verify', label: 'Compare with the design' },
   { phase: 'kosh', label: 'Test and fix' },
 ];
-const ORDER: Progress['phase'][] = ['not-started', 'blueprint', 'foundation', 'build', 'verify', 'kosh', 'done'];
+const ORDER: Progress['phase'][] = ['not-started', 'read', 'write', 'notes', 'test-pages', 'blueprint', 'foundation', 'build', 'verify', 'kosh', 'done'];
 const PAGE_WORDS = { pending: '', building: 'building', done: 'done', recheck: 'checking again' };
 
-function headline(activity: Activity, phase: Progress['phase']): { text: string; tone: string } {
+function headline(activity: Activity, phase: Progress['phase'], route: Route): { text: string; tone: string } {
   if (activity === 'needs-you') return { text: 'Claude needs your answer', tone: 'attention' };
   if (activity === 'error') return { text: 'Claude hit an error', tone: 'attention' };
-  if (phase === 'done' && activity !== 'working') return { text: 'The theme is finished', tone: 'good' };
-  if (activity === 'ended') return { text: 'The build has stopped', tone: 'quiet' };
+  if (phase === 'done' && activity !== 'working') return { text: makesTheme(route) ? 'The theme is finished' : 'The pages are finished', tone: 'good' };
+  if (activity === 'ended') return { text: makesTheme(route) ? 'The build has stopped' : 'The conversion has stopped', tone: 'quiet' };
   if (activity === 'waiting') return { text: 'Claude has paused', tone: 'quiet' };
-  return { text: phase === 'not-started' ? 'Getting ready' : 'Building', tone: 'busy' };
+  return { text: phase === 'not-started' ? 'Getting ready' : makesTheme(route) ? 'Building' : 'Converting', tone: 'busy' };
 }
 
 const NOTES: Partial<Record<Activity, string>> = {
   starting: 'If Claude asks something before it starts, answer in the terminal.',
   'needs-you': 'Answer in the terminal.',
   waiting: 'If nothing happens for a while, ask it in the terminal to carry on.',
-  ended: 'What is built so far is on the site.',
+  ended: 'What is done so far is kept.',
 };
 
 /** What the picture is of, in a person's words. */
@@ -43,11 +49,12 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
   const { build, activity, progress } = state;
   const [asking, setAsking] = useState(false);
   const [hidden, setHidden] = useState(false);
-  const { text, tone } = headline(activity, progress.phase);
+  const { text, tone } = headline(activity, progress.phase, build.route);
+  const theme = makesTheme(build.route);
   const finished = progress.phase === 'done' && activity !== 'working';
   const at = ORDER.indexOf(progress.phase);
-  const stages = STAGES.filter((stage) => stage.phase !== 'kosh' || progress.koshInstalled !== false);
-  const note = finished ? 'Open the site to look it over, then read the report for anything left to you.' : NOTES[activity];
+  const stages = [...(fromFigma(build.route) ? DESIGN : []), ...(theme ? THEME : [])].filter(({ phase }) => (phase !== 'kosh' && phase !== 'test-pages') || progress.koshInstalled !== false);
+  const note = finished ? (theme ? 'Open the site to look it over, then read the report for anything left to you.' : "Open the pages to look them over. Claude's report is in the terminal.") : NOTES[activity];
 
   return (
     <div className="build">
@@ -76,8 +83,9 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
           })}
         </ol>
         <div className="actions">
-          <button onClick={() => void window.app.open('site')}>Open site</button>
-          <button onClick={() => void window.app.open('editor')}>Open editor</button>
+          {theme && <button onClick={() => void window.app.open('site')}>Open site</button>}
+          {theme && <button onClick={() => void window.app.open('editor')}>Open editor</button>}
+          {progress.hasPages && <button onClick={() => void window.app.open('pages')}>{theme ? 'Open HTML pages' : 'Open pages'}</button>}
           {progress.hasReport && <button onClick={() => void window.app.open('report')}>Open report</button>}
           <button onClick={() => void window.app.open('folder')}>Show in Finder</button>
         </div>
@@ -89,7 +97,7 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
             </>
           ) : asking ? (
             <>
-              <p>{finished ? 'Close Claude and go back?' : 'Stop the build? You can carry on later.'}</p>
+              <p>{finished ? 'Close Claude and go back?' : `Stop the ${theme ? 'build' : 'conversion'}? You can carry on later.`}</p>
               <button className="primary" onClick={() => { setAsking(false); void window.app.stopBuild(); }}>{finished ? 'Close' : 'Stop'}</button>
               <button onClick={() => setAsking(false)}>Cancel</button>
             </>
