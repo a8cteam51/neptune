@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
-import type { Design, DesignResult } from '@shared/types';
+import type { Design, DesignResult, Output } from '@shared/types';
 
 const SKIP = new Set(['node_modules', '.git', '__MACOSX']);
 const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.avif']);
@@ -27,15 +27,30 @@ function filesUnder(dir: string): string[] {
 
 const isPage = (file: string) => ['.html', '.htm'].includes(extname(file).toLowerCase());
 
+const shown = (path: string) => (path.startsWith(`${homedir()}/`) ? `~${path.slice(homedir().length)}` : path);
+
+const figma = (path: string): DesignResult => ({
+  ok: true, design: { kind: 'figma', picked: path, dir: path, shown: shown(path), name: basename(path).replace(/\.fig$/i, ''), pages: [], stylesheets: 0, images: 0, isPackage: false },
+});
+
+/** Where a Figma file's pages go: in a folder of their own, so that nothing is written among the person's other files. */
+export function outputFor(design: string, parent = dirname(design)): Output {
+  const dir = existsSync(join(parent, 'handoff', 'source')) ? parent : join(parent, `${basename(design).replace(/\.fig$/i, '')} HTML`);
+  return { dir, shown: shown(dir), hasPages: existsSync(join(dir, 'handoff', 'source')) };
+}
+
 export function inspectDesign(given: string): DesignResult {
   let picked = given;
   try {
     if (!statSync(given).isDirectory()) {
-      if (!isPage(given)) return { ok: false, error: `${basename(given)} is not a folder of HTML files. Drop the folder that holds the pages.` };
+      if (extname(given).toLowerCase() === '.fig') return figma(given);
+      if (!isPage(given)) return { ok: false, error: `${basename(given)} is not a Figma file or a folder of HTML files.` };
       picked = dirname(given);
+    } else if (existsSync(join(given, 'canvas.fig'))) {
+      return figma(given);
     }
   } catch {
-    return { ok: false, error: 'That folder could not be read.' };
+    return { ok: false, error: `${basename(given)} could not be read.` };
   }
 
   const files = filesUnder(picked);
@@ -66,8 +81,7 @@ function found(picked: string, below: string, files: string[], isPackage: boolea
   let named = dir;
   while (/^(source|src|dist|build|public|handoff|design|html|pages)$/i.test(basename(named)) && dirname(named) !== named) named = dirname(named);
   const design: Design = {
-    picked, dir, isPackage,
-    shown: dir.startsWith(`${homedir()}/`) ? `~${dir.slice(homedir().length)}` : dir,
+    kind: 'html', picked, dir, isPackage, shown: shown(dir),
     name: basename(named),
     pages: inside.filter(isPage).sort((a, b) => Number(!/^index\./.test(a)) - Number(!/^index\./.test(b)) || a.localeCompare(b)),
     stylesheets: inside.filter((file) => extname(file).toLowerCase() === '.css').length,

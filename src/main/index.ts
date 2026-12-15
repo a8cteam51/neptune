@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Activity, Answers, Api, BrowserPicture, Build, BuildRequest, BuildState, Check, FixState, RecentBuild, TerminalName } from '@shared/types';
+import { fromFigma, makesTheme, type Activity, type Answers, type Api, type BrowserPicture, type Build, type BuildRequest, type BuildState, type Check, type FixState, type RecentBuild, type TerminalName } from '@shared/types';
 import { Browser } from './browser';
 import { browserTools } from './browser-tools';
 import { runChecks } from './checks';
-import { inspectDesign } from './design';
+import { inspectDesign, outputFor } from './design';
 import { serveTools } from './mcp';
-import { PLUGIN, problemWith, questions, sessionModel } from './plugin';
-import { readProgress } from './progress';
+import { hasKosh, PLUGIN, problemWith, questions, sessionModel } from './plugin';
+import { designOut, pagesOf, readProgress } from './progress';
 import { refreshShellEnv, shellEnv } from './shell';
 import { createSite, findSite, listSites, startSite } from './sites';
 import { Terminal } from './terminal';
@@ -30,7 +30,13 @@ interface Memory { builds: Build[]; answers: Answers }
 const NOTHING: Memory = { builds: [], answers: {} };
 const memoryFile = () => join(app.getPath('userData'), 'app.json');
 function remembered(): Memory {
-  try { return { ...NOTHING, ...JSON.parse(readFileSync(memoryFile(), 'utf8')) }; } catch { return NOTHING; }
+  try {
+    const memory: Memory = { ...NOTHING, ...JSON.parse(readFileSync(memoryFile(), 'utf8')) };
+    // A build from before there was a choice of route was from HTML.
+    return { ...memory, builds: memory.builds.map((item) => ({ ...item, route: item.route ?? 'html-to-theme' })) };
+  } catch {
+    return NOTHING;
+  }
 }
 function remember(change: Partial<Memory>): void {
   mkdirSync(app.getPath('userData'), { recursive: true });
@@ -53,14 +59,14 @@ function closeBrowser(): void {
   show(null);
 }
 
-/** Opens it, signed in to the site, and gives what `claude` needs to find it. */
+/** Opens it, signed in to the site if there is one, and gives what `claude` needs to find it. */
 async function openBrowser(record: Build): Promise<{ flags: string[]; allow: string[]; options: Answers }> {
   closeBrowser();
   const page = new Browser('persist:build', show);
   const server = await serveTools(SERVER, browserTools(page, record.sitePath)).catch((error) => { page.dispose(); throw error; });
   browser = { browser: page, close: () => { server.close(); page.dispose(); } };
   // Studio signs in whoever opens this address on this Mac. When it does not, Claude finds the sign-in page and says so.
-  await page.navigate(`${record.siteUrl.replace(/\/+$/, '')}/studio-auto-login?redirect_to=${encodeURIComponent('/wp-admin/')}`).catch(() => {});
+  if (record.siteUrl) await page.navigate(`${record.siteUrl.replace(/\/+$/, '')}/studio-auto-login?redirect_to=${encodeURIComponent('/wp-admin/')}`).catch(() => {});
   // In a file only this person can read, because a command's arguments can be read by every program on the Mac.
   const config = join(app.getPath('userData'), 'browser.json');
   rmSync(config, { force: true });
@@ -77,7 +83,7 @@ async function openBrowser(record: Build): Promise<{ flags: string[]; allow: str
 let build: { record: Build; terminal: Terminal; activity: Activity; timer: NodeJS.Timeout; awake: number; sent: string } | null = null;
 let starting = false;
 
-const buildState = (): BuildState | null => build && { build: build.record, activity: build.activity, progress: readProgress(build.record.sitePath) };
+const buildState = (): BuildState | null => build && { build: build.record, activity: build.activity, progress: readProgress(build.record) };
 
 function publish(): void {
   const state = buildState();
@@ -93,9 +99,9 @@ function publish(): void {
 function setActivity(activity: Activity): void {
   if (!build || build.activity === activity) return;
   build.activity = activity;
-  const finished = activity === 'waiting' && readProgress(build.record.sitePath).phase === 'done';
+  const finished = activity === 'waiting' && readProgress(build.record).phase === 'done';
   if ((activity === 'needs-you' || finished) && !HIDDEN && !window?.isFocused()) {
-    const note = new Notification({ title: build.record.siteName, body: finished ? 'The theme is finished.' : 'Claude needs an answer before the build can go on.' });
+    const note = new Notification({ title: build.record.siteName, body: finished ? (makesTheme(build.record.route) ? 'The theme is finished.' : 'The pages are finished.') : 'Claude needs an answer before the build can go on.' });
     note.on('click', showWindow);
     note.show();
   }
@@ -108,12 +114,14 @@ async function launch(record: Build, args: string[]): Promise<void> {
   const { model, effort } = await sessionModel();
   const env = await shellEnv();
   const own = await openBrowser(record);
+  // A folder Claude reads from. A .fig is read by the plugin's own script.
+  const folders = [record.designDir, record.figma?.exports ?? ''].filter((path) => path && !/\.fig$/i.test(path));
   // The design is read where it is. A rule to read it is enough, and less than --add-dir, which asks about the folder at every
   // start, does not report that it is asking, and lets Claude write there.
   // The answers stand in for the plugin's settings in this session only: the person's own settings are not written to.
   const settings = JSON.stringify({
-    permissions: { allow: [`Read(/${record.designDir}/**)`, ...own.allow] },
-    pluginConfigs: { [PLUGIN]: { options: { ...record.answers, ...own.options } } },
+    permissions: { allow: [...folders.map((path) => `Read(/${path}/**)`), ...own.allow] },
+    ...(makesTheme(record.route) ? { pluginConfigs: { [PLUGIN]: { options: { ...record.answers, ...own.options } } } } : {}),
   });
   const flags = ['--model', model, '--effort', effort, '--settings', settings, ...own.flags, ...(record.auto ? ['--permission-mode', 'auto'] : [])];
   const terminal: Terminal = new Terminal('/usr/bin/env', ['claude', ...args, ...flags], record.sitePath, env, {
@@ -148,7 +156,24 @@ async function exclusively(work: () => Promise<void>): Promise<void> {
   try { endBuild(); await work(); } finally { starting = false; }
 }
 
-const firstMessage = (record: Build) => [
+/** Answers, in order, what fig-to-html asks at its start, so that it asks only about the frames it finds. */
+const figmaMessage = (record: Build) => {
+  const out = designOut(record);
+  return [
+    makesTheme(record.route)
+      ? `/neptune:figma-to-theme Build a WordPress block theme from the Figma file "${record.designDir}" on my Studio site "${record.siteName}", which is at "${record.sitePath}".`
+      : `/fig-to-html:fig-to-html Convert the Figma file "${record.designDir}" to HTML.`,
+    [
+      `- What to convert: ${record.figma?.frames.trim() || "everything on the file's hand-off page. Show me the list first."}`,
+      `- 1:1 PNG exports: ${record.figma?.exports ? `in "${record.figma.exports}"` : 'none. Draw the pictures from the file.'}`,
+      `- Where the package goes: --out "${out}"${pagesOf(record).length ? ', which holds a package from an earlier run. Add to it.' : '. There is no earlier package.'}`,
+      `- What was said outside the file: ${record.notes.trim() || 'nothing.'}`,
+    ].join('\n'),
+    'This session has its own browser. Use it for every check in a browser but Kosh\'s: load the skill neptune:browser before the first one.',
+  ].join('\n\n');
+};
+
+const firstMessage = (record: Build) => fromFigma(record.route) ? figmaMessage(record) : [
   `/html-to-block-theme:html-to-block-theme Build a WordPress block theme from the HTML design in "${record.designDir}" on my Studio site "${record.siteName}", which is at "${record.sitePath}".`,
   record.notes.trim(),
 ].filter(Boolean).join('\n\n');
@@ -157,16 +182,23 @@ async function startBuild(request: BuildRequest): Promise<void> {
   await exclusively(async () => {
     const design = inspectDesign(request.designDir);
     if (!design.ok) throw new Error(design.error);
+    const { route, figma } = request;
+    const { dir: designDir, name } = design.design;
+    const shared = { id: randomUUID(), route, designDir, figma, auto: request.auto, notes: request.notes, kosh: await hasKosh(), startedAt: new Date().toISOString() };
+    if ('output' in request.site) {
+      const sitePath = request.site.output;
+      mkdirSync(sitePath, { recursive: true });
+      const record: Build = { ...shared, sitePath, siteName: name, siteUrl: '' };
+      await launch(record, [firstMessage(record), '--session-id', record.id]);
+      return;
+    }
     const problem = await problemWith(request.answers);
     if (problem) throw new Error(problem);
     const asked = await questions();
     remember({ answers: Object.fromEntries(asked.filter(({ key, value }) => request.answers[key] && request.answers[key] !== value).map(({ key }) => [key, request.answers[key]])) });
     const site = 'create' in request.site ? await createSite(request.site.create) : await findSite(request.site.path);
     await startSite(site);
-    const record: Build = {
-      id: randomUUID(), designDir: design.design.dir, sitePath: site.path, siteName: site.name, siteUrl: site.url,
-      auto: request.auto, notes: request.notes, answers: request.answers, startedAt: new Date().toISOString(),
-    };
+    const record: Build = { ...shared, sitePath: site.path, siteName: site.name, siteUrl: site.url, answers: request.answers };
     await launch(record, [firstMessage(record), '--session-id', record.id]);
   });
 }
@@ -175,15 +207,19 @@ async function resumeBuild(id: string): Promise<void> {
   await exclusively(async () => {
     const record = remembered().builds.find((item) => item.id === id);
     if (!record) throw new Error('That build is no longer listed.');
-    const site = await findSite(record.sitePath);
-    await startSite(site);
+    let siteUrl = '';
+    if (makesTheme(record.route)) {
+      const site = await findSite(record.sitePath);
+      await startSite(site);
+      siteUrl = site.url;
+    }
     const config = (await shellEnv()).CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
     if (globSync(join(config, 'projects', '*', `${id}.jsonl`)).length) {
-      const finished = readProgress(record.sitePath).phase === 'done';
-      await launch({ ...record, siteUrl: site.url }, [...(finished ? [] : ['Carry on with the block theme build from where it stopped.']), '--resume', id]);
+      const finished = readProgress(record).phase === 'done';
+      await launch({ ...record, siteUrl }, [...(finished ? [] : [makesTheme(record.route) ? 'Carry on with the block theme build from where it stopped.' : 'Carry on with the conversion from where it stopped.']), '--resume', id]);
     } else {
       // Stopped before its first answer: Claude Code kept no conversation. The plugin picks the work up from its own files.
-      const again = { ...record, id: randomUUID(), siteUrl: site.url };
+      const again = { ...record, id: randomUUID(), siteUrl };
       await launch(again, [firstMessage(again), '--session-id', again.id]);
     }
   });
@@ -220,10 +256,17 @@ const handlers: Omit<Api, 'on' | 'pathForFile'> = {
   },
   runFix,
   async closeFix() { fix?.terminal.kill(); fix = null; send('fix', null); },
-  async pickDesign() {
-    const picked = await dialog.showOpenDialog(window!, { properties: ['openDirectory'], buttonLabel: 'Use this folder', message: 'Choose the folder that holds the HTML pages' });
+  async pickDesign(route) {
+    const picked = await dialog.showOpenDialog(window!, fromFigma(route)
+      ? { properties: ['openFile', 'openDirectory'], filters: [{ name: 'Figma files', extensions: ['fig'] }], message: 'Choose a .fig file, or the folder one was unzipped into' }
+      : { properties: ['openDirectory'], buttonLabel: 'Use this folder', message: 'Choose the folder that holds the HTML pages' });
     return picked.canceled ? null : inspectDesign(picked.filePaths[0]);
   },
+  async pickFolder(message) {
+    const picked = await dialog.showOpenDialog(window!, { properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Use this folder', message });
+    return picked.canceled ? null : picked.filePaths[0];
+  },
+  async output(design, parent) { return outputFor(design, parent); },
   async inspectDesign(path) { return inspectDesign(path); },
   sites: listSites,
   async questions() {
@@ -231,7 +274,7 @@ const handlers: Omit<Api, 'on' | 'pathForFile'> = {
     return (await questions()).map((question) => ({ ...question, value: answers[question.key] ?? question.value }));
   },
   async recent() {
-    return remembered().builds.map((item): RecentBuild => ({ ...item, phase: readProgress(item.sitePath).phase, exists: existsSync(item.sitePath) }));
+    return remembered().builds.map((item): RecentBuild => ({ ...item, phase: readProgress(item).phase, exists: existsSync(item.sitePath) }));
   },
   async forget(id) { remember({ builds: remembered().builds.filter((item) => item.id !== id) }); },
   startBuild,
@@ -242,6 +285,8 @@ const handlers: Omit<Api, 'on' | 'pathForFile'> = {
   async open(what) {
     if (!build) return;
     const { siteUrl, sitePath } = build.record;
+    if (what === 'pages') await shell.openPath(pagesOf(build.record)[0] ?? '');
+    if (!siteUrl) { if (what === 'folder') await shell.openPath(sitePath); return; }
     if (what === 'site') await shell.openExternal(siteUrl);
     if (what === 'editor') await shell.openExternal(`${siteUrl.replace(/\/+$/, '')}/studio-auto-login?redirect_to=${encodeURIComponent('/wp-admin/site-editor.php')}`);
     if (what === 'report') await shell.openPath(join(sitePath, '.h2bt', 'report.md'));

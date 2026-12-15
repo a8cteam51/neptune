@@ -2,37 +2,46 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Check } from '@shared/types';
-import { MARKETPLACE, PLUGIN, plugins, REPO } from './plugin';
-import { compareVersions, parseJson, run, which } from './shell';
+import type { Check, Route } from '@shared/types';
+import { MARKETPLACE, plugins, REPO } from './plugin';
+import { compareVersions, parseJson, run, shellEnv, which } from './shell';
 
 // The plugin needs 2.1.275; reporting whether Claude is working or waiting needs 2.1.295 (OSC 7501).
 const CLAUDE_FLOOR = '2.1.295';
-// The first that takes an app's own browser.
-const PLUGIN_FLOOR = '0.30.0';
-const NODE_FLOOR = '22.0.0';
+// The first that takes an app's own browser, and the first that says how its tests of the pages stand.
+const THEME_PLUGIN = { id: 'plugin', name: 'html-to-block-theme', floor: '0.30.0' } as const;
+const FIGMA_PLUGIN = { id: 'fig-plugin', name: 'fig-to-html', floor: '0.7.0' } as const;
+// fig-to-html's reader needs 22.15.
+const NODE_FLOOR = '22.15.0';
 
-/** The plugin's version on GitHub, or null when that cannot be read. */
-async function latestPlugin(): Promise<string | null> {
+const THEME: Route[] = ['html-to-theme', 'fig-to-theme'];
+const FIGMA: Route[] = ['fig-to-html', 'fig-to-theme'];
+
+/** The plugins' versions on GitHub, by name. Empty when they cannot be read. */
+async function latestPlugins(): Promise<Record<string, string | undefined>> {
   try {
     const answer = await fetch(`https://raw.githubusercontent.com/${REPO}/HEAD/.claude-plugin/marketplace.json`, { signal: AbortSignal.timeout(6000) });
     const listed = await answer.json() as { plugins: { name: string; version?: string }[] };
-    return listed.plugins.find((plugin) => plugin.name === 'html-to-block-theme')?.version ?? null;
+    return Object.fromEntries(listed.plugins.map((plugin) => [plugin.name, plugin.version]));
   } catch {
-    return null;
+    return {};
   }
 }
 
 export async function runChecks(): Promise<Check[]> {
   const claude = await which('claude');
+  const latest = latestPlugins();
+  const only = async (routes: Route[], check: Promise<Check> | null) => { const found = await check; return found && { ...found, routes }; };
   return (await Promise.all([
     claude ? claudeVersion() : missingClaude(),
     claude ? signIn() : null,
-    claude ? plugin() : null,
-    studio(),
-    claude ? studioMcp() : null,
-    appleTool('python', 'Python 3', 'python3'),
-    appleTool('git', 'Git', 'git'),
+    only(FIGMA, claude ? plugin(FIGMA_PLUGIN, latest) : null),
+    only(THEME, claude ? plugin(THEME_PLUGIN, latest) : null),
+    only(FIGMA, chrome()),
+    only(THEME, studio()),
+    only(THEME, claude ? studioMcp() : null),
+    only(THEME, appleTool('python', 'Python 3', 'python3')),
+    only(THEME, appleTool('git', 'Git', 'git')),
     node(),
     claude ? kosh() : null,
   ])).filter((check) => check !== null);
@@ -59,18 +68,29 @@ async function signIn(): Promise<Check> {
   return { ...base, state: 'ok', detail: status.subscriptionType ? `Signed in, ${status.subscriptionType} plan` : 'Signed in' };
 }
 
-async function plugin(): Promise<Check> {
-  const base = { id: 'plugin', label: 'html-to-block-theme plugin' } as const;
-  const [installed, latest] = await Promise.all([plugins(), latestPlugin()]);
-  const found = installed.find((item) => item.id === PLUGIN);
+async function plugin({ id, name, floor }: typeof THEME_PLUGIN | typeof FIGMA_PLUGIN, listed: ReturnType<typeof latestPlugins>): Promise<Check> {
+  const base = { id, label: `${name} plugin` };
+  const full = `${name}@${MARKETPLACE}`;
+  const [installed, { [name]: latest }] = await Promise.all([plugins(), listed]);
+  const found = installed.find((item) => item.id === full);
   if (!found) {
-    return { ...base, state: 'missing', detail: 'Not installed in Claude Code.', fix: { label: 'Install', command: `claude plugin install html-to-block-theme --marketplace ${REPO}` } };
+    return { ...base, state: 'missing', detail: 'Not installed in Claude Code.', fix: { label: 'Install', command: `claude plugin install ${name} --marketplace ${REPO}` } };
   }
-  if (!found.enabled) return { ...base, state: 'missing', detail: 'Installed, but switched off.', fix: { label: 'Switch on', command: `claude plugin enable ${PLUGIN}` } };
-  const fix = { label: 'Update', command: `claude plugin marketplace update ${MARKETPLACE} && claude plugin update ${PLUGIN}` };
-  if (compareVersions(found.version, PLUGIN_FLOOR) < 0) return { ...base, state: 'missing', detail: `${found.version} is too old. Neptune needs ${PLUGIN_FLOOR} or later.`, fix };
+  if (!found.enabled) return { ...base, state: 'missing', detail: 'Installed, but switched off.', fix: { label: 'Switch on', command: `claude plugin enable ${full}` } };
+  const fix = { label: 'Update', command: `claude plugin marketplace update ${MARKETPLACE} && claude plugin update ${full}` };
+  if (compareVersions(found.version, floor) < 0) return { ...base, state: 'missing', detail: `${found.version} is too old. Neptune needs ${floor} or later.`, fix };
   if (latest && compareVersions(found.version, latest) < 0) return { ...base, state: 'old', detail: `${found.version} is installed. ${latest} is out.`, fix };
   return { ...base, state: 'ok', detail: found.version };
+}
+
+/** fig-to-html draws each frame's picture with one of these, out of sight. It looks only where this does. Claude does not browse with it. */
+async function chrome(): Promise<Check> {
+  const base = { id: 'chrome', label: 'Chrome, Edge, Brave or Chromium' } as const;
+  const apps = ['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave Browser'];
+  const own = (await shellEnv()).CHROME_PATH;
+  const found = own && existsSync(own) ? own : apps.find((name) => existsSync(`/Applications/${name}.app/Contents/MacOS/${name}`));
+  return found ? { ...base, state: 'ok', detail: found }
+    : { ...base, state: 'missing', detail: "Not found in Applications. It draws the Figma frames' pictures.", link: { label: 'Get Chrome', url: 'https://www.google.com/chrome/' } };
 }
 
 async function studio(): Promise<Check> {
@@ -105,13 +125,13 @@ async function node(): Promise<Check> {
   const version = (await which('node')) ? (await run('node', ['--version'])).stdout.trim().replace(/^v/, '') : '';
   if (!version) return { ...base, state: 'missing', detail: 'Not found on this Mac.', link };
   return compareVersions(version, NODE_FLOOR) < 0
-    ? { ...base, state: 'missing', detail: `${version} is too old. Version 22 or later is needed.`, link }
+    ? { ...base, state: 'missing', detail: `${version} is too old. Version 22.15 or later is needed.`, link }
     : { ...base, state: 'ok', detail: version };
 }
 
 async function kosh(): Promise<Check> {
-  const base = { id: 'kosh', label: 'Kosh (tests the finished site)' } as const;
+  const base = { id: 'kosh', label: 'Kosh (tests what was built)' } as const;
   const found = (await plugins()).find((item) => item.id.startsWith('kosh@') && item.enabled);
   return found ? { ...base, state: 'ok', detail: found.version }
-    : { ...base, state: 'optional', detail: 'Without it the build ends untested.', fix: { label: 'Install', command: 'claude plugin install kosh --marketplace a8cteam51/kosh' } };
+    : { ...base, state: 'optional', detail: 'Without it the run ends untested.', fix: { label: 'Install', command: 'claude plugin install kosh --marketplace a8cteam51/kosh' } };
 }

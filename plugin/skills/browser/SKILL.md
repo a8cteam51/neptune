@@ -1,6 +1,6 @@
 ---
 name: browser
-description: How to use the Neptune app's own browser in place of Claude in Chrome. Load it before any browser work in this session, in the main conversation and in every subagent: html-to-block-theme's comparison harness, a page of its own, the block editor or the Site Editor.
+description: How to use the Neptune app's own browser in place of Claude in Chrome. Load it before any browser work in this session, in the main conversation and in every subagent: html-to-block-theme's comparison harness, a page of its own, the block editor or the Site Editor, and fig-to-html's checks of the pages it writes.
 ---
 
 # Neptune's browser
@@ -19,13 +19,22 @@ Use no other browser for the build: not Claude in Chrome, Chrome DevTools, Playw
 | `javascript_tool`; DevTools `evaluate_script` | `mcp__neptune__evaluate {expression, frame?}` | Top-level `await` works. Results come back whole up to 50,000 characters. One call runs for 120 seconds at most: split long sweeps. |
 | `computer` `screenshot` | `mcp__neptune__screenshot {}` | The viewport. `fullPage: true` takes the whole document. |
 | `computer` `zoom` | `mcp__neptune__screenshot {clip: {x, y, width, height}, scale}` | A `scale` of 2 to 4 is a sharp zoom. |
-| a screenshot kept as a file | `mcp__neptune__screenshot {…, file}` | `file` is the full path of a `.png` in the site's folder. |
+| a screenshot kept as a file | `mcp__neptune__screenshot {…, file}` | `file` is the full path of a `.png` in the folder this session works in. |
 | `computer` `left_click`; a click by `ref` or `uid` | `mcp__neptune__pointer {action: "click", x, y}` | Scroll the element into view with `evaluate`, then take the point from its `getBoundingClientRect()`. `"move"` hovers, `"tap"` touches. |
 | `computer` key presses | `mcp__neptune__key {key, modifiers?}` | One key a call. It returns what has focus and whether `:focus-visible` matches. |
 | `resize_window` | none | The harness sets the panes' width. |
 | DevTools `emulate` with `390x844x2,mobile,touch` | `mcp__neptune__emulate {width: 390, height: 844, deviceScaleFactor: 2, mobile: true, touch: true}` | Then `navigate`. Leave the block editor or the Site Editor first: WordPress can save the layout it takes at phone width as the user's preference. `emulate {}` clears it: call that before loading the harness again. |
 | `read_console_messages` | `mcp__neptune__console {clear?}` | Cross-origin frames included. |
 | `read_page`, `find`, `get_page_text`, `form_input`, `browser_batch`, `gif_creator` | none | Read and set the DOM with `evaluate`. |
+
+## fig-to-html's checks
+
+- It loads no file, so serve `<out>/handoff/source/` on `127.0.0.1` and stop the server at the end of the run.
+- `emulate {width, height, reducedMotion: "reduce"}` before `navigate` gives a page any width from 100 up, so no iframe is needed for a phone, whatever the guide says of headless browsers. With no `deviceScaleFactor` the page keeps this Mac's own, often 2; a screenshot is 1 image pixel per CSS pixel all the same.
+- A picture's long edge is kept within 2000 pixels. Compare a tall page a piece at a time: scroll, then `clip`.
+- `page-audit.js` goes to `evaluate` as its `expression`.
+- fig-to-html's reader draws the frames' pictures with a browser of its own. That is not this one, and needs nothing from you.
+- A run with no Studio site has no wp-admin: what is said below about signing in and the editors does not apply.
 
 ## Steps written for Claude in Chrome
 

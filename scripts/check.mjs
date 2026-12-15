@@ -1,6 +1,6 @@
 // The whole app, hidden, against stand-ins for the claude and studio commands: no real site, session or plugin is touched.
 //   npm run check            (pictures go to .userdata/check/)
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,9 +25,9 @@ put(at('bin/claude'), `${common}
 const line = args.join(' ');
 if (line === '--version') console.log((has('old-claude') ? '2.0.1' : '2.1.400') + ' (Claude Code)');
 else if (line === 'auth status') console.log(JSON.stringify({ loggedIn: !has('signed-out'), authMethod: has('api-key') ? 'api_key' : 'claude.ai', subscriptionType: 'max' }));
-else if (line === 'plugin list --json') console.log(JSON.stringify(has('plugin') ? [{ id: 'html-to-block-theme@a8cteam51-claude-code-plugins', version: has('old-plugin') ? '0.29.0' : '99.0.0', enabled: true, installPath: ${JSON.stringify(at('plugin'))} }] : []));
+else if (line === 'plugin list --json') console.log(JSON.stringify(['html-to-block-theme', 'fig-to-html', 'kosh'].filter(has).map((name) => ({ id: name + (name === 'kosh' ? '@kosh' : '@a8cteam51-claude-code-plugins'), version: name === 'html-to-block-theme' && has('old-plugin') ? '0.29.0' : '99.0.0', enabled: true, installPath: ${JSON.stringify(at('plugin'))} }))));
 else if (line.startsWith('plugin configure')) console.log(JSON.stringify({ inputs: { github_org: '', blocks_repo: '', forms_plugin: has('own-forms') ? 'wpforms-lite' : '' } }));
-else if (line.startsWith('plugin install')) { log(); console.log('Installing', args[2]); fs.writeFileSync(path.join(S, 'plugin'), ''); }
+else if (line.startsWith('plugin install')) { log(); console.log('Installing', args[2]); fs.writeFileSync(path.join(S, args[2]), ''); }
 else if (line.startsWith('mcp get')) process.exit(0);
 else session();
 function session() {
@@ -88,7 +88,7 @@ put(at('designs/packaged/design/handoff/views.md'), '');
 put(at('designs/packaged/design/handoff/source/index.html'), '');
 put(at('designs/two/a/index.html'), ''); put(at('designs/two/b/index.html'), '');
 put(at('designs/nested/export/index.html'), ''); put(at('designs/nested/export/blog/post.html'), '');
-put(at('designs/none/readme.txt'), ''); put(at('designs/site.fig'), '');
+put(at('designs/none/readme.txt'), ''); put(at('designs/Juniper.fig'), ''); put(at('designs/unzipped/canvas.fig'), '');
 // A site on an older WordPress, stopped.
 put(at('sites/old/wp-includes/version.php'), "<?php $wp_version = '7.1.3';");
 put(at('sites/stopped/wp-includes/version.php'), "<?php $wp_version = '7.2.1';");
@@ -129,10 +129,11 @@ try {
   // Set-up
   await app.until('the checks', `return document.querySelector('.checks li')`);
   let said = await app.js(text);
-  check('signed out and no plugin are each listed, what is fine is not, and Chrome is not asked for', /2 things to set up first/.test(said) && /not signed in/.test(said) && /Not installed in Claude Code/.test(said) && !/Git\n|Chrome/.test(said), said);
+  check('signed out and no plugin are each listed, what is fine is not, and what only Figma needs is not asked for', /2 things to set up first/.test(said) && /not signed in/.test(said) && /Not installed in Claude Code/.test(said) && !/Git\n|Chrome|fig-to-html/.test(said), said);
   await app.picture(join(pictures, '1-setup.png'));
   await app.press('Install');
   await app.until('the plugin fix', `return /Done/.test(document.querySelector('.fix')?.innerText ?? '')`);
+  await app.picture(join(pictures, '1-installing.png'));
   check('Install runs the plugin install command', same(calls()[0]?.args, ['plugin', 'install', 'html-to-block-theme', '--marketplace', 'a8cteam51/claude-code-plugins']), calls());
   await app.until('the list to follow', `return /1 thing /.test(document.body.innerText)`);
   check('and the list updates by itself', true);
@@ -154,14 +155,18 @@ try {
   const nested = await inspect('nested');
   check('pages one folder down are found', nested.design?.dir === at('designs/nested/export') && nested.design.pages.length === 2, nested);
   check('two separate designs are not guessed between', /separate folders: a, b/.test((await inspect('two')).error ?? ''), await inspect('two'));
-  check('a folder with no HTML, and a .fig file, are refused', /no HTML/.test((await inspect('none')).error) && /not a folder of HTML/.test((await inspect('site.fig')).error));
+  check('a folder with no HTML, and a file of another kind, are refused', /no HTML/.test((await inspect('none')).error) && /not a Figma file or a folder of HTML/.test((await inspect('none/readme.txt')).error));
+  const fig = [(await inspect('Juniper.fig')).design, (await inspect('unzipped')).design];
+  check('a .fig is taken, and the folder one was unzipped into', fig[0]?.kind === 'figma' && fig[0].name === 'Juniper' && fig[1]?.kind === 'figma' && bakery.design.kind === 'html', fig);
   check('one page dropped means its folder', (await inspect('Northwind Bakery/about.html')).design?.pages.length === 2);
 
   // A real drop: the browser is handed a file from disk, as Finder would.
-  const box = await app.js(`const r = document.querySelector('.drop').getBoundingClientRect(); return { x: r.x + 50, y: r.y + 50 };`);
-  const data = { items: [], files: [at('designs/Northwind Bakery')], dragOperationsMask: 1 };
+  const dropOn = async (path) => {
+    const box = await app.js(`const r = document.querySelector('.drop').getBoundingClientRect(); return { x: r.x + 50, y: r.y + 50 };`);
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await app.send('Input.dispatchDragEvent', { type, ...box, data: { items: [], files: [path], dragOperationsMask: 1 } });
+  };
   await app.picture(join(pictures, '2-start.png'));
-  for (const type of ['dragEnter', 'dragOver', 'drop']) await app.send('Input.dispatchDragEvent', { type, ...box, data });
+  await dropOn(at('designs/Northwind Bakery'));
   await app.until('the dropped folder', `return /2 pages, 1 stylesheet, 0 images/.test(document.body.innerText)`);
   check('a folder dropped on the window is taken', true);
   check('the new site is named after it', await app.js(`return document.querySelector('#name').value`) === 'Northwind Bakery');
@@ -194,6 +199,8 @@ try {
   writeFileSync(at('state/studio-fails'), '');
   await app.press('Start the build');
   await app.until('the failure', `return /Studio could not make the site. Port 8881 is in use./.test(document.querySelector('.error')?.innerText ?? '')`);
+  await app.js(`document.querySelector('.error').scrollIntoView({ block: 'end' })`);
+  await app.picture(join(pictures, '3-error.png'));
   check("a site Studio cannot make is reported in Studio's words, and Start comes back", await app.js(`return !document.querySelector('form .primary').disabled`));
   rmSync(at('state/studio-fails'));
 
@@ -279,6 +286,7 @@ try {
   await app.until('the question first', `return /carry on later/.test(document.body.innerText)`);
   await app.press('Stop');
   await app.until('the stop', `return /The build has stopped/.test(document.body.innerText)`);
+  await app.picture(join(pictures, '6-stopped.png'));
   await app.press('Back to start');
   await app.until('the list', `return /Recent builds/.test(document.body.innerText) && /Building pages/.test(document.body.innerText)`);
   check('leaving a build closes its browser', await chrome.ask('ping').then(() => false, () => true));
@@ -301,13 +309,101 @@ try {
   writeFileSync(at('state/own-forms'), '');
   const next = Object.fromEntries((await app.js('return await app.questions()')).map(({ key, value }) => [key, value]));
   check('the next build starts from the last answers', same(next, { blocks_repo: 'jane-doe/blocks', forms_plugin: 'gravityforms', later: 'as usual' }), next);
+  // From Figma
+  const route = () => app.js(`return document.querySelector('.routes input:checked').value`);
+  await dropOn(at('designs/Juniper.fig'));
+  await app.until('the dropped file', `return /Juniper/.test(document.querySelector('.design')?.innerText ?? '')`);
+  check('a .fig dropped on the HTML run turns it into a Figma one', await route() === 'fig-to-theme');
+  await app.until('the checks', `return /things? to set up|Ready to build/.test(document.body.innerText)`);
+  said = await app.js(text);
+  check('which needs its own plugin as well', /1 thing to set up first/.test(said) && /fig-to-html plugin/.test(said) && await app.js(`return document.querySelector('form .primary').disabled`), said);
+  await app.press('Install');
+  await app.until('ready for Figma', `return /Ready to build/.test(document.body.innerText)`);
+  check('Install installs that one', same(calls().at(-1).args.slice(0, 3), ['plugin', 'install', 'fig-to-html']), calls().at(-1));
+  await app.press('Close');
+  check('it asks what to convert, and the site and the decisions a theme needs', await app.js(`return !!document.querySelector('#frames') && !!document.querySelector('#site') && document.querySelectorAll('.question').length === 3`));
+  await app.picture(join(pictures, '7-figma-to-theme.png'), { height: 1150 });
+  await app.js(`document.querySelector('.routes input[value=fig-to-html]').click()`);
+  await app.until('the output', `return /Juniper HTML/.test(document.querySelector('form').innerText)`);
+  check('for HTML alone it keeps the file and asks for no site', await app.js(`return !!document.querySelector('#frames') && !document.querySelector('#site') && !document.querySelector('.question')`));
+  await app.js(`document.querySelector('.routes input[value=html-to-theme]').click()`);
+  await app.until('the change', `return document.querySelector('.drop')`);
+  check('the HTML run lets go of a Figma file', true);
+  await app.js(`document.querySelector('.routes input[value=fig-to-html]').click()`);
+  await dropOn(at('designs/Juniper.fig'));
+  await app.until('the output again', `return /Juniper HTML/.test(document.querySelector('form')?.innerText ?? '')`);
+  await app.picture(join(pictures, '8-figma-to-html.png'));
+  await choose('#frames', 'Homepage, both widths');
+  const studioCalls = calls().filter((call) => call.command === 'studio').length;
+  // Pages from an earlier run are in the folder already.
+  const out = at('designs/Juniper HTML');
+  for (const file of ['extract/home/node.json', 'handoff/source/old.html', 'handoff/views.md', 'handoff/annotations.md']) { put(join(out, file), ''); utimesSync(join(out, file), 1e9, 1e9); }
+  utimesSync(join(out, 'extract'), 1e9, 1e9);
+  const pass = (stage) => app.until(stage, `return document.querySelector('.stages .now')?.innerText === ${JSON.stringify(stage)}`);
+  await app.press('Start converting');
+  await app.until('the trust question', `return /Claude needs your answer/.test(document.body.innerText)`);
+  const convert = calls().at(-1);
+  const settings = (call) => JSON.parse(call.args[call.args.indexOf('--settings') + 1]);
+  check('it works in the folder for the pages, with no site made and no theme settings', convert.cwd === out && calls().filter((call) => call.command === 'studio').length === studioCalls && !settings(convert).pluginConfigs && same(settings(convert).permissions.allow, ['mcp__neptune', 'Skill(neptune:browser)']), convert);
+  check("its first message answers the plugin's questions", convert.args[0].startsWith('/fig-to-html:fig-to-html ') && [at('designs/Juniper.fig'), 'Homepage, both widths', `--out "${out}"`, 'an earlier run', 'neptune:browser'].every((part) => convert.args[0].includes(part)), convert.args[0]);
+  check("an earlier run's pages are not this run's progress", await app.js(`return document.querySelectorAll('.stages .done, .stages .now').length === 0 && document.querySelectorAll('.stages > li').length === 3`));
+  seen = [await browserOf(convert.args).use('status'), await browserOf(convert.args).use('screenshot', { file: join(out, 'shot.png') })];
+  check('its browser opens with no site to sign in to, and saves pictures in that folder', /URL: about:blank/.test(seen[0].text) && !seen[1].error, seen.map((item) => item.text));
+  await type('y');
+  put(join(out, 'extract/about/node.json'), ''); await pass('Read the Figma file');
+  put(join(out, 'handoff/source/home.html'), ''); await pass('Write the pages');
+  put(join(out, 'handoff/views.md'), ''); await pass('Write the design notes');
+  check('the stages follow the files', true);
+  await app.picture(join(pictures, '9-converting.png'));
+  put(join(out, 'handoff/annotations.md'), '');
+  await type('d');
+  await app.until('the end', `return /The pages are finished/.test(document.body.innerText)`);
+  check('the end shows, with the pages to open and no site', await app.js(`return /Open pages/.test(document.body.innerText) && !/Open site|Open editor|Open report/.test(document.body.innerText)`));
+  await app.press('Close'); await app.until('the question', `return /Close Claude/.test(document.body.innerText)`); await app.press('Close');
+  await app.press('Back to start');
+  await app.until('the list', `return /Finished \\(Figma to HTML\\)/.test(document.querySelector('.recent')?.innerText ?? '')`);
+  check('it is listed as what it was', true);
+  await app.js(`document.querySelector('.design button')?.click()`);
+  await sleep(200);
+  await app.picture(join(pictures, '11-recent.png'));
+  rmSync(at('state/html-to-block-theme'));
+  await app.press('Check again');
+  await app.until('the missing plugin', `return /1 thing to set up/.test(document.body.innerText)`);
+  const open = await app.js(`return Object.fromEntries([...document.querySelectorAll('.recent li')].map((li) => [li.querySelector('strong').innerText, !li.querySelector('button:last-child').disabled]))`);
+  check('a run can be opened when what it needs itself is there, whichever run is chosen', same(open, { Juniper: true, 'Northwind Bakery': false }), open);
+  writeFileSync(at('state/html-to-block-theme'), '');
+  await app.press('Check again');
+  await app.until('ready again', `return /Ready to build/.test(document.body.innerText)`);
+
+  // All the way to a theme, with Kosh, on a site that an earlier build finished.
+  writeFileSync(at('state/kosh'), '');
+  put(at('sites/old/.h2bt/run.json'), JSON.stringify({ phase: 'done', kosh: { installed: false } })); utimesSync(at('sites/old/.h2bt/run.json'), 1e9, 1e9);
+  await app.js(`await app.startBuild({ route: 'fig-to-theme', designDir: ${JSON.stringify(at('designs/Juniper.fig'))}, site: { path: ${JSON.stringify(at('sites/old'))} }, figma: { frames: '', exports: ${JSON.stringify(at('designs/none'))} }, notes: 'The menu is sticky.', answers: {}, auto: true })`);
+  await app.until('the build', `return document.querySelector('.build')`);
+  await app.until('the question', `return /needs your answer/.test(document.querySelector('h1').innerText)`);
+  const both = calls().at(-1);
+  check("one session runs both, through the app's own skill", both.cwd === at('sites/old') && both.args[0].startsWith('/neptune:figma-to-theme ') && [`--out "${at('sites/old/design')}"`, at('designs/none'), 'hand-off page', 'The menu is sticky.'].every((part) => both.args[0].includes(part)) && existsSync(join(both.args[both.args.indexOf('--plugin-dir') + 1], 'skills/figma-to-theme/SKILL.md')), both.args[0]);
+  check('with the theme settings, and leave to read the exports', settings(both).pluginConfigs['html-to-block-theme@a8cteam51-claude-code-plugins'].options.browser === 'neptune:browser' && settings(both).permissions.allow.includes(`Read(/${at('designs/none')}/**)`), settings(both));
+  check("an earlier build on the site is not taken for this one's", await app.js(`return document.querySelectorAll('.stages .done, .stages .now').length === 0 && !/finished/.test(document.body.innerText)`));
+  const design = (file, words = '') => put(at('sites/old/design', file), words);
+  design('handoff/source/home.html'); design('handoff/annotations.md'); await pass('Test the pages');
+  design('kosh-findings.md', 'Status: done\n'); await sleep(3500);
+  check('the pages being done is not the end', await app.js(`return document.querySelector('.stages .now')?.innerText === 'Test the pages'`));
+  await type('y');
+  await app.until('the theme', `return document.querySelectorAll('.stages > li.done').length === 6 && document.querySelector('.stages .now .stage').innerText === 'Build the pages'`);
+  check('then come the stages of the theme', true);
+  await app.picture(join(pictures, '10-both.png'));
+  await app.press('Stop'); await app.until('the question', `return /carry on later/.test(document.body.innerText)`); await app.press('Stop');
+  await app.press('Back to start');
+  rmSync(at('state/kosh'));
+
   // An existing site that is stopped
-  await app.js(`await app.startBuild({ designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { path: ${JSON.stringify(at('sites/stopped'))} }, notes: '', answers: {}, auto: false })`);
+  await app.js(`await app.startBuild({ route: 'html-to-theme', designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { path: ${JSON.stringify(at('sites/stopped'))} }, notes: '', answers: {}, auto: false })`);
   await app.until('the build', `return document.querySelector('.build')`);
   check('a stopped site is started first, and without the tick there is no auto mode', calls().some((call) => call.command === 'studio' && call.args[1] === 'start' && call.args.includes(at('sites/stopped'))) && !calls().at(-1).args.includes('--permission-mode'), calls().slice(-2));
   const usual = (await app.js('return await app.questions()')).find(({ key }) => key === 'forms_plugin').value;
   check('with nothing remembered, what the person set in Claude Code comes first', usual === 'wpforms-lite', usual);
-  const second = await app.js(`return await app.startBuild({ designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { create: 'x' }, notes: '', answers: {}, auto: false }).then(() => 'started', (e) => e.message)`);
+  const second = await app.js(`return await app.startBuild({ route: 'html-to-theme', designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { create: 'x' }, notes: '', answers: {}, auto: false }).then(() => 'started', (e) => e.message)`);
   check('a second build is refused while one runs', /already running/.test(second), second);
   // Last, because the page is gone afterwards.
   app.js('window.close()').catch(() => {});

@@ -1,7 +1,7 @@
-/** What a build has written about itself, in <site>/.h2bt/. The plugin owns these files: this only reads them. */
-import { existsSync, readFileSync } from 'node:fs';
+/** How far a run is, from what the plugins write: a theme's build in <site>/.h2bt/, a Figma file's pages in their folder. This only reads. */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { PageState, Progress } from '@shared/types';
+import { fromFigma, makesTheme, type Build, type PageState, type Progress } from '@shared/types';
 
 const PHASES = ['blueprint', 'foundation', 'build', 'verify', 'kosh', 'done'] as const;
 
@@ -21,11 +21,41 @@ export function readRun(sitePath: string): RunFile | null {
   }
 }
 
-export function readProgress(sitePath: string): Progress {
-  const run = readRun(sitePath);
-  const phase = PHASES.find((name) => name === run?.phase) ?? 'not-started';
+/** Where fig-to-html writes: the run's own folder or, for a theme, design/ in the site, which no theme or plugin reads. */
+export const designOut = ({ route, sitePath }: Pick<Build, 'route' | 'sitePath'>) => (makesTheme(route) ? join(sitePath, 'design') : sitePath);
+
+export function pagesOf(record: Pick<Build, 'route' | 'sitePath'>): string[] {
+  const source = join(designOut(record), 'handoff', 'source');
+  try { return readdirSync(source).filter((name) => name.endsWith('.html')).sort((a, b) => Number(b === 'home.html') - Number(a === 'home.html')).map((name) => join(source, name)); } catch { return []; }
+}
+
+/** Counts only what was written since the run began: the folder can hold an earlier run's pages, which this one adds to. */
+function readDesign(record: Build): Progress['phase'] {
+  const out = designOut(record);
+  const since = Date.parse(record.startedAt);
+  const written = (path: string) => { try { return statSync(path).mtimeMs >= since; } catch { return false; } };
+  const findings = join(out, 'kosh-findings.md');
+  if (written(findings)) return /^Status:\s*done/i.test(readFileSync(findings, 'utf8')) ? 'done' : 'test-pages';
+  if (written(join(out, 'handoff', 'annotations.md'))) return record.kosh ? 'test-pages' : 'done';
+  if (written(join(out, 'handoff', 'views.md'))) return 'notes';
+  if (pagesOf(record).some(written)) return 'write';
+  return written(join(out, 'extract')) ? 'read' : 'not-started';
+}
+
+export function readProgress(record: Build): Progress {
+  const { sitePath, route } = record;
+  const file = (name: string) => join(sitePath, '.h2bt', name);
+  // For a theme from a Figma file, a build that was on the site before this run began is not this run's.
+  const own = makesTheme(route) && (!fromFigma(route) || (existsSync(file('run.json')) && statSync(file('run.json')).mtimeMs >= Date.parse(record.startedAt)));
+  const run = own ? readRun(sitePath) : null;
+  const kosh = run?.kosh?.installed ?? record.kosh ?? null;
+  let phase: Progress['phase'] = PHASES.find((name) => name === run?.phase) ?? 'not-started';
+  if (fromFigma(route) && phase === 'not-started') {
+    phase = readDesign(record);
+    if (phase === 'done' && makesTheme(route)) phase = kosh ? 'test-pages' : 'notes';
+  }
   let blueprint = '';
-  try { blueprint = readFileSync(join(sitePath, '.h2bt', 'blueprint.md'), 'utf8'); } catch { /* not written yet */ }
+  if (own) try { blueprint = readFileSync(file('blueprint.md'), 'utf8'); } catch { /* not written yet */ }
   // The builder's name may be the agent's own ("build-home"), so it is matched loosely to the page it builds.
   const builder = run?.builder?.name ?? '';
   return {
@@ -34,8 +64,9 @@ export function readProgress(sitePath: string): Progress {
       name, state: status === 'done' ? 'done' : builder === name || builder.endsWith(`-${name}`) ? 'building' : status,
     })),
     kosh: run?.kosh?.status ?? null,
-    koshInstalled: run?.kosh?.installed ?? null,
-    hasReport: existsSync(join(sitePath, '.h2bt', 'report.md')),
+    koshInstalled: kosh,
+    hasReport: own && existsSync(file('report.md')),
+    hasPages: fromFigma(route) && pagesOf(record).length > 0,
   };
 }
 
