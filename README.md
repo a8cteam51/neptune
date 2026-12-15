@@ -22,7 +22,10 @@ Neptune checks all of this when it opens. Where it can fix something, it shows a
 
 1. Drop a folder of HTML files on the window, or choose one. A handoff package (`views.md` beside a `source/` folder) works too.
 2. Choose a Studio site, or have a new one made.
-3. Press **Start the build**. If Claude asks whether you trust the site's folder, answer in the terminal.
+3. Answer the questions the plugin leaves to you:
+   - **Blocks:** which repository to reuse blocks from when the design needs one WordPress lacks, or none.
+   - **Forms:** which plugin the forms use. Only Jetpack forms are built; for any other plugin each form is left as a marked placeholder.
+4. Press **Start the build**. If Claude asks whether you trust the site's folder, answer in the terminal.
 
 The sidebar shows how far the build is and says when Claude needs an answer. A build can take a few hours. The Mac is kept awake while it runs, but closing a laptop's lid still puts it to sleep.
 
@@ -52,6 +55,8 @@ npm run package    # dist/Neptune-<version>-arm64.zip and -x64.zip
 - `src/main`: the checks, the folder and site handling, the terminal, and the progress read from the site's `.h2bt/` files, which the plugin writes.
 - `src/renderer`: the window.
 - `src/shared/types.ts`: what the two say to each other.
+
+The questions are the plugin's own settings (`userConfig` in its `plugin.json`), those its html-to-block-theme skill reads. A setting a later version adds is asked in the plugin's own words until `Questions.tsx` has better ones. The answers are passed for that one session with `--settings`, so nothing is written to the person's Claude Code settings. They start from the last build's answers, then from what the person set with `/plugin configure`, then from the plugin's defaults.
 
 The model and effort a build runs at are read from the installed plugin, so a new plugin version needs no new Neptune. Claude reports whether it is working or waiting through [OSC 7501](https://code.claude.com/docs/en/terminal-config), which needs Claude Code 2.1.295 or later.
 

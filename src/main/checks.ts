@@ -1,23 +1,14 @@
 /** What a build needs on this Mac. Every check only reads. */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Check } from '@shared/types';
+import { MARKETPLACE, PLUGIN, plugins, REPO } from './plugin';
 import { compareVersions, parseJson, run, which } from './shell';
 
-const MARKETPLACE = 'a8cteam51-claude-code-plugins';
-const REPO = 'a8cteam51/claude-code-plugins';
-const PLUGIN = `html-to-block-theme@${MARKETPLACE}`;
 // The plugin needs 2.1.275; reporting whether Claude is working or waiting needs 2.1.295 (OSC 7501).
 const CLAUDE_FLOOR = '2.1.295';
 const NODE_FLOOR = '22.0.0';
-
-interface Plugin { id: string; version: string; enabled: boolean; installPath: string }
-
-async function plugins(): Promise<Plugin[]> {
-  const value = parseJson((await run('claude', ['plugin', 'list', '--json'])).stdout);
-  return Array.isArray(value) ? value as Plugin[] : [];
-}
 
 /** The plugin's version on GitHub, or null when that cannot be read. */
 async function latestPlugin(): Promise<string | null> {
@@ -141,21 +132,4 @@ async function kosh(): Promise<Check> {
   const found = (await plugins()).find((item) => item.id.startsWith('kosh@') && item.enabled);
   return found ? { ...base, state: 'ok', detail: found.version }
     : { ...base, state: 'optional', detail: 'Without it the build ends untested.', fix: { label: 'Install', command: 'claude plugin install kosh --marketplace a8cteam51/kosh' } };
-}
-
-/**
- * The model and effort the plugin is written for, read from the installed plugin so that a new version needs no new app:
- * the session runs on the analyzer's model at the builder's effort (the plugin's README, Prerequisites).
- */
-export async function sessionModel(): Promise<{ model: string; effort: string }> {
-  const found = (await plugins()).find((item) => item.id === PLUGIN);
-  const pin = (agent: string, key: string) => {
-    try {
-      const head = readFileSync(join(found!.installPath, 'agents', `${agent}.md`), 'utf8').split(/^---$/m)[1] ?? '';
-      return head.match(new RegExp(`^${key}:\\s*(\\S+)`, 'm'))?.[1];
-    } catch {
-      return undefined;
-    }
-  };
-  return { model: pin('blueprint-analyzer', 'model') ?? 'claude-fable-5-2', effort: pin('section-builder', 'effort') ?? 'xhigh' };
 }

@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Activity, Api, Build, BuildRequest, BuildState, Check, FixState, RecentBuild, TerminalName } from '@shared/types';
-import { runChecks, sessionModel } from './checks';
+import type { Activity, Answers, Api, Build, BuildRequest, BuildState, Check, FixState, RecentBuild, TerminalName } from '@shared/types';
+import { runChecks } from './checks';
 import { inspectDesign } from './design';
+import { PLUGIN, problemWith, questions, sessionModel } from './plugin';
 import { readProgress } from './progress';
 import { refreshShellEnv, shellEnv } from './shell';
 import { createSite, findSite, listSites, startSite } from './sites';
@@ -21,10 +22,12 @@ let lastChecks: Check[] = [];
 
 // --- What the app remembers
 
-interface Memory { builds: Build[]; extensionConfirmed: boolean }
+/** `answers` holds only what the person chose over what Claude Code would use, so that a default can still change. */
+interface Memory { builds: Build[]; extensionConfirmed: boolean; answers: Answers }
+const NOTHING: Memory = { builds: [], extensionConfirmed: false, answers: {} };
 const memoryFile = () => join(app.getPath('userData'), 'app.json');
 function remembered(): Memory {
-  try { return { builds: [], extensionConfirmed: false, ...JSON.parse(readFileSync(memoryFile(), 'utf8')) }; } catch { return { builds: [], extensionConfirmed: false }; }
+  try { return { ...NOTHING, ...JSON.parse(readFileSync(memoryFile(), 'utf8')) }; } catch { return NOTHING; }
 }
 function remember(change: Partial<Memory>): void {
   mkdirSync(app.getPath('userData'), { recursive: true });
@@ -70,7 +73,11 @@ async function launch(record: Build, args: string[]): Promise<void> {
   const env = await shellEnv();
   // The design is read where it is. A rule to read it is enough, and less than --add-dir, which asks about the folder at every
   // start, does not report that it is asking, and lets Claude write there.
-  const settings = JSON.stringify({ permissions: { allow: [`Read(/${record.designDir}/**)`] } });
+  // The answers stand in for the plugin's settings in this session only: the person's own settings are not written to.
+  const settings = JSON.stringify({
+    permissions: { allow: [`Read(/${record.designDir}/**)`] },
+    ...(Object.keys(record.answers ?? {}).length ? { pluginConfigs: { [PLUGIN]: { options: record.answers } } } : {}),
+  });
   const flags = ['--model', model, '--effort', effort, '--chrome', '--settings', settings, ...(record.auto ? ['--permission-mode', 'auto'] : [])];
   const terminal: Terminal = new Terminal('/usr/bin/env', ['claude', ...args, ...flags], record.sitePath, env, {
     data: (data) => send('terminal', { name: 'build', data }),
@@ -112,11 +119,15 @@ async function startBuild(request: BuildRequest): Promise<void> {
   await exclusively(async () => {
     const design = inspectDesign(request.designDir);
     if (!design.ok) throw new Error(design.error);
+    const problem = await problemWith(request.answers);
+    if (problem) throw new Error(problem);
+    const asked = await questions();
+    remember({ answers: Object.fromEntries(asked.filter(({ key, value }) => request.answers[key] && request.answers[key] !== value).map(({ key }) => [key, request.answers[key]])) });
     const site = 'create' in request.site ? await createSite(request.site.create) : await findSite(request.site.path);
     await startSite(site);
     const record: Build = {
       id: randomUUID(), designDir: design.design.dir, sitePath: site.path, siteName: site.name, siteUrl: site.url,
-      auto: request.auto, notes: request.notes, startedAt: new Date().toISOString(),
+      auto: request.auto, notes: request.notes, answers: request.answers, startedAt: new Date().toISOString(),
     };
     await launch(record, [firstMessage(record), '--session-id', record.id]);
   });
@@ -178,6 +189,10 @@ const handlers: Omit<Api, 'on' | 'pathForFile'> = {
   },
   async inspectDesign(path) { return inspectDesign(path); },
   sites: listSites,
+  async questions() {
+    const { answers } = remembered();
+    return (await questions()).map((question) => ({ ...question, value: answers[question.key] ?? question.value }));
+  },
   async recent() {
     return remembered().builds.map((item): RecentBuild => ({ ...item, phase: readProgress(item.sitePath).phase, exists: existsSync(item.sitePath) }));
   },

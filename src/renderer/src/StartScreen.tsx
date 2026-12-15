@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
-import type { Check, Design, DesignResult, FixState, RecentBuild, Site } from '@shared/types';
+import type { Answers, Check, Design, DesignResult, FixState, Question, RecentBuild, Site } from '@shared/types';
 import { reason } from './App';
 import { Checks } from './Checks';
+import { Questions } from './Questions';
 
 const NEW = 'new';
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -16,6 +17,8 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
   const [design, setDesign] = useState<Design | null>(null);
   const [site, setSite] = useState(NEW);
   const [siteName, setSiteName] = useState('');
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [answers, setAnswers] = useState<Answers>({});
   const [notes, setNotes] = useState('');
   const [auto, setAuto] = useState(true);
   const [over, setOver] = useState(false);
@@ -25,6 +28,10 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
   const look = useCallback(async () => {
     setChecks(await window.app.checks());
     setSites(await window.app.sites().catch(() => []));
+    // Asked again after each check, because updating the plugin can change them. What was answered meanwhile stays.
+    const asked = await window.app.questions();
+    setQuestions(asked);
+    setAnswers((now) => Object.fromEntries(asked.map(({ key, value }) => [key, now[key] ?? value])));
   }, []);
   useEffect(() => { void look(); void window.app.recent().then(setRecent); }, [look]);
   // A fix that worked changes what the checks say.
@@ -51,9 +58,9 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
 
   const ready = checks !== null && !checks.some((check) => check.state === 'missing' || check.state === 'confirm');
   const chosen = sites.find((item) => item.path === site);
-  const canStart = ready && design && !starting && !fix?.running && (chosen ? !chosen.tooOld : siteName.trim() !== '');
+  const canStart = ready && design && !starting && !fix?.running && (chosen ? !chosen.tooOld : siteName.trim() !== '') && questions.every(({ key, usual }) => answers[key] !== '' || usual === '');
   const start = () => begin(chosen ? 'Starting the site…' : 'Making the site…', () =>
-    window.app.startBuild({ designDir: design!.dir, site: chosen ? { path: chosen.path } : { create: siteName.trim() }, notes, auto }));
+    window.app.startBuild({ designDir: design!.dir, site: chosen ? { path: chosen.path } : { create: siteName.trim() }, notes, answers, auto }));
 
   return (
     <div className="start">
@@ -86,6 +93,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
             {!chosen && <><label htmlFor="name">Site name</label><input id="name" value={siteName} disabled={!!starting} onChange={(event) => setSiteName(event.target.value)} /></>}
             {chosen?.tooOld && <p className="attention hint">This site runs WordPress {chosen.wordpress}. Update it to 7.2 or later first.</p>}
             {chosen && !chosen.tooOld && <p className="hint">The build adds a theme, pages and images to this site, and can replace pages it already has.{chosen.build ? ' It already holds a build: Claude will ask what to do with it.' : ''}</p>}
+            <Questions questions={questions} answers={answers} disabled={!!starting} onAnswer={(key, value) => setAnswers({ ...answers, [key]: value })} />
             <label htmlFor="notes">Anything Claude should know <span className="quiet">(optional)</span></label>
             <textarea id="notes" rows={3} value={notes} disabled={!!starting} onChange={(event) => setNotes(event.target.value)} />
             <label className="tick"><input type="checkbox" checked={auto} disabled={!!starting} onChange={(event) => setAuto(event.target.checked)} /><span>Let Claude work without asking about routine steps<small>Uses Claude Code's auto mode. Without it, the build waits for you at each command.</small></span></label>

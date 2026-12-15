@@ -49,8 +49,8 @@ function readShellEnv(): Promise<Record<string, string>> {
 export interface Ran { ok: boolean; stdout: string; stderr: string }
 
 /** Runs a command to its end. Never rejects: a command that is missing or fails is `ok: false`. */
-export async function run(command: string, args: string[], timeout = 30000): Promise<Ran> {
-  const env = await shellEnv();
+export async function run(command: string, args: string[], timeout = 30000, extra: Record<string, string> = {}): Promise<Ran> {
+  const env = { ...await shellEnv(), ...extra };
   return new Promise((resolve) => {
     const child = execFile(command, args, { env, cwd: homedir(), timeout, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) =>
       resolve({ ok: !error, stdout, stderr }));
