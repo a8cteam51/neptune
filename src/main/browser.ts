@@ -104,6 +104,7 @@ export class Browser {
   private contexts = new Map<string, number>();
   private requests = new Map<string, string>();
   private picture = '';
+  private refused = '';
   private readonly timer = setInterval(() => void this.takePicture(), PICTURE_MS);
 
   constructor(partition: string, private readonly onPicture: (picture: BrowserPicture) => void) {
@@ -135,6 +136,16 @@ export class Browser {
       if (isLoopback(url)) setImmediate(() => void this.navigate(url).catch(() => {}));
       return { action: 'deny' };
     });
+    // Claude uses this browser without asking, so a link, a script or a redirect cannot take it off this Mac either.
+    // What a page shows inside itself, such as a video from elsewhere, still loads.
+    const stay = (event: { url: string; isMainFrame: boolean; preventDefault(): void }) => {
+      if (!event.isMainFrame || isLoopback(event.url)) return;
+      event.preventDefault();
+      this.refused = event.url;
+      this.log(`[navigation refused] ${event.url}`);
+    };
+    this.wc.on('will-navigate', stay);
+    this.wc.on('will-redirect', stay);
     this.wc.on('did-navigate', (_event, url, code) => {
       this.httpStatus = code > 0 ? code : null;
       this.log(`[navigated] ${url}${code > 0 ? ` (HTTP ${code})` : ''}`);
@@ -170,6 +181,7 @@ export class Browser {
   /** Resolves once the page has loaded, or after 45 s with the page still loading (status() says so). */
   async navigate(url: string): Promise<void> {
     await this.ready;
+    this.refused = '';
     const loading = this.wc.loadURL(url);
     loading.catch(() => {});
     try {
@@ -181,6 +193,7 @@ export class Browser {
       // ERR_ABORTED: a script redirect or another navigation replaced this one, which is not a failure.
       // Electron names it in `code` or `errno` (-3); the message does not always carry the name.
       const { code, errno } = (error ?? {}) as { code?: string; errno?: number };
+      if (this.refused) throw new Error(`That address leads to ${this.refused}, which is not on this Mac, so it was not opened.`);
       if (message === 'still loading' || code === 'ERR_ABORTED' || errno === -3 || /ERR_ABORTED|\(-3\) loading/.test(message)) return;
       throw new Error(message.replace(/^Error invoking remote method.*?: /, ''));
     }

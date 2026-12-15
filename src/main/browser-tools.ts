@@ -1,5 +1,5 @@
 /** What Claude can do in the browser. The neptune:browser skill (plugin/) says how the plugin's guides map onto these. */
-import { realpathSync, writeFileSync } from 'node:fs';
+import { lstatSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { isLoopback, type Browser, type Emulation } from './browser';
 import type { Tool, ToolResult } from './mcp';
@@ -64,7 +64,9 @@ function pngInside(folder: string, file: string): string {
   const parent = realpathSync(dirname(file));
   const root = realpathSync(folder);
   if (parent !== root && !parent.startsWith(root + sep)) throw new Error(`A screenshot can be saved only inside the site's folder, ${folder}.`);
-  return join(parent, basename(file));
+  const target = join(parent, basename(file));
+  if (lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('That file is a link to another one. Give it a name of its own.');
+  return target;
 }
 
 const num = (description?: string) => ({ type: 'number', ...(description ? { description } : {}) });

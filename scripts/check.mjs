@@ -1,6 +1,6 @@
 // The whole app, hidden, against stand-ins for the claude and studio commands: no real site, session or plugin is touched.
 //   npm run check            (pictures go to .userdata/check/)
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,6 +100,7 @@ const visits = [];
 const site8999 = createServer((request, response) => {
   visits.push(request.url);
   const { pathname } = new URL(request.url, 'http://localhost:8999');
+  if (pathname === '/away') return response.writeHead(302, { location: 'http://example.com/' }).end();
   if (pathname === '/studio-auto-login') return response.writeHead(302, { 'set-cookie': 'signed=in; path=/; HttpOnly', location: '/wp-admin/' }).end();
   const pages = {
     '/wp-admin/': /signed=in/.test(request.headers.cookie ?? '') ? '<title>Dashboard</title><h1>Signed in</h1>' : '<title>Log In</title>',
@@ -226,12 +227,15 @@ try {
   check('it opens nothing but pages on this Mac', outside.every((item) => item.error && /only pages served on this Mac/.test(item.text)), outside);
   seen = await chrome.use('navigate', { url: 'localhost:8999/_h2bt/viewport.html?a=about.html&b=http://localhost:8999/about/&w=390' });
   check('a page loads, with its status', /HTTP status: 200/.test(seen.text), seen);
+  seen = [await chrome.use('navigate', { url: 'http://localhost:8999/away' }), await chrome.use('evaluate', { expression: 'location.href = "http://example.com/script"; await new Promise((done) => setTimeout(done, 500)); location.host' }), (await chrome.use('console')).text];
+  check('nor does a redirect or a script take it elsewhere', seen[0].error && /leads to http:\/\/example.com/.test(seen[0].text) && seen[1].text === 'localhost:8999' && (seen[2].match(/navigation refused/g) ?? []).length === 2, seen);
   seen = await chrome.use('evaluate', { expression: 'await Promise.resolve(document.title + " " + document.visibilityState + " " + document.hasFocus() + " " + matchMedia("(prefers-color-scheme: light)").matches)' });
   check('a script can wait, and the page is visible, focused and light', seen.text === 'h2bt viewport visible true true', seen);
   check('a script can run in a frame from another origin', (await chrome.use('evaluate', { expression: 'document.title', frame: 'other' })).text === 'Menu');
   seen = await chrome.use('screenshot', { file: join(site, 'shot.png') });
   check('a screenshot comes back, and can be saved in the site', /^1600×1000 px/.test(seen.text) && seen.image?.length > 1000 && existsSync(join(site, 'shot.png')), seen.text);
-  seen = [await chrome.use('screenshot', { file: at('outside.png') }), await chrome.use('screenshot', { file: join(site, '../outside.png') }), await chrome.use('screenshot', { file: join(site, 'run.php') })];
+  symlinkSync(at('outside.png'), join(site, 'link.png'));
+  seen = [await chrome.use('screenshot', { file: join(site, 'link.png') }), await chrome.use('screenshot', { file: at('outside.png') }), await chrome.use('screenshot', { file: join(site, '../outside.png') }), await chrome.use('screenshot', { file: join(site, 'run.php') })];
   check('but nowhere else, and as nothing else', seen.every((item) => item.error) && !existsSync(at('outside.png')) && !existsSync(at('sites/outside.png')) && !existsSync(join(site, 'run.php')), seen);
   await chrome.use('emulate', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true, touch: true });
   await chrome.use('navigate', { url: 'http://localhost:8999/menu/' });
