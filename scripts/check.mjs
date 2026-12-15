@@ -173,6 +173,8 @@ try {
   };
   await app.picture(join(pictures, '2-start.png'));
   await app.picture(join(pictures, '2-start-small.png'), { width: 860, height: 600 });
+  const covered = (types) => app.js(`const data = new DataTransfer(); ${types} document.querySelector('.start').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data })); await new Promise((done) => setTimeout(done, 100)); const is = !!document.querySelector('.drop-cover'); document.querySelector('.start').dispatchEvent(new DragEvent('dragleave', { bubbles: true })); return is;`);
+  check('only a dragged file is offered a place to drop, not dragged text', !(await covered(`data.setData('text/plain', 'words');`)) && await covered(`data.items.add(new File([], 'a.fig'));`));
   await dropOn(at('designs/Northwind Bakery'));
   await app.until('the dropped folder', `return /2 pages, 1 stylesheet, 0 images/.test(document.body.innerText)`);
   check('a folder dropped on the window is taken', true);
@@ -449,7 +451,10 @@ try {
   check('then come the stages of the theme', true);
   await app.picture(join(pictures, '10-both.png'));
   await app.picture(join(pictures, '10-both-small.png'), { width: 860, height: 600 });
-  await app.press('Stop'); await app.until('the question', `return /carry on later/.test(document.body.innerText)`); await app.press('Stop the build');
+  await app.press('Stop'); await app.until('the question', `return /carry on later/.test(document.body.innerText)`);
+  await app.js('await app.stopBuild()');
+  await app.until('the stop', `return /The build has stopped/.test(document.querySelector('h1').innerText)`); await sleep(200);
+  check('the question goes away when the run ends without an answer', await app.js(`return !document.querySelector('dialog[open]')`));
   await app.press('Back to start');
   rmSync(at('state/kosh'));
 

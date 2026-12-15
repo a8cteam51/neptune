@@ -85,6 +85,8 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
   ];
   const work = theme ? 'build' : 'conversion';
 
+  // A run that ends by itself leaves nothing to ask about.
+  useEffect(() => { if (activity === 'ended') setAsking(false); }, [activity]);
   // The window's title is what the Dock's menu and Mission Control show.
   useEffect(() => { document.title = `${build.siteName}: ${status.title}`; return () => { document.title = 'Neptune'; }; }, [build.siteName, status.title]);
 

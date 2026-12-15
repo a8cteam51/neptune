@@ -72,7 +72,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
   const figma = fromFigma(route);
   const theme = makesTheme(route);
   // A design can be dropped anywhere on the window, and replaces the one chosen.
-  const dragging = (event: DragEvent) => { event.preventDefault(); if (!starting) setOver(true); };
+  const dragging = (event: DragEvent) => { event.preventDefault(); if (!starting && event.dataTransfer.types.includes('Files')) setOver(true); };
   const drop = async (event: DragEvent) => {
     event.preventDefault();
     setOver(false);
