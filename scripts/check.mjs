@@ -304,7 +304,11 @@ try {
   await app.picture(join(pictures, '5-building-wide.png'), { width: 1600, height: 1000 });
   check('with room, the picture sits beside the terminal', await app.js(`const [a, b] = ['.browser', '.console'].map((s) => document.querySelector(s).getBoundingClientRect()); return a.left >= b.right - 1 && a.top === b.top`));
   // The divider, with a real mouse: beside each other first, then one above the other.
-  const split = () => app.js(`const at = (s) => document.querySelector(s).getBoundingClientRect(); const [room, picture, line, term, rows] = ['.work', '.browser', '.divider', '.console .term', '.console .xterm-screen'].map(at); return { x: line.x + line.width / 2, y: line.y + line.height / 2, wide: Math.round(picture.width), high: Math.round(picture.height), room: room.width, tall: room.height, whole: rows.bottom <= term.bottom && rows.right <= term.right, cols: Number(document.querySelector('.console .term').dataset.cols), inTerminal: !!document.activeElement.closest('.term') }`);
+  const split = async () => {
+    // A hidden window draws when it likes, and the terminal is fitted as it draws. A screenshot makes it draw.
+    await app.send('Page.captureScreenshot', { format: 'png' }); await sleep(100);
+    return app.js(`const at = (s) => document.querySelector(s).getBoundingClientRect(); const [room, picture, line, term, rows] = ['.work', '.browser', '.divider', '.console .term', '.console .xterm-screen'].map(at); return { x: line.x + line.width / 2, y: line.y + line.height / 2, wide: Math.round(picture.width), high: Math.round(picture.height), room: room.width, tall: room.height, whole: rows.bottom <= term.bottom && rows.right <= term.right, cols: Number(document.querySelector('.console .term').dataset.cols), said: Number(document.querySelector('.divider').getAttribute('aria-valuenow')), inTerminal: !!document.activeElement.closest('.term') }`);
+  };
   const drag = async (by) => {
     const { x, y } = await split();
     const mouse = (type, part) => app.send('Input.dispatchMouseEvent', { type, x: x + (by.x ?? 0) * part, y: y + (by.y ?? 0) * part, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
@@ -318,11 +322,12 @@ try {
   check('the keyboard stays in the terminal meanwhile', before.inTerminal && wider.inTerminal, wider);
   const most = await drag({ x: -2000 });
   check('the terminal cannot be dragged away', Math.round(most.room - most.wide) === 380 && most.whole, most);
-  await app.picture(join(pictures, '5-building-small-terminal.png'), { width: 1240, height: 880 });
+  await app.picture(join(pictures, '5-building-small-terminal.png'), { width: 1600, height: 1000 });
   await app.send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 880, deviceScaleFactor: 0, mobile: false }); await sleep(300);
   const above = await split();
   check('above the terminal, the picture has half the room until the line is moved', Math.abs(above.high - above.tall / 2) <= 2, above);
   const taller = await drag({ y: 150 });
+  check('a screen reader hears how the room is shared as drawn', [before, wider, most].every(({ said, wide, room }) => Math.abs(said - wide / room * 100) <= 1) && [above, taller].every(({ said, high, tall }) => Math.abs(said - high / tall * 100) <= 1), { before, wider, most, above, taller });
   check('there the line is dragged down', Math.abs(taller.high - above.high - 150) <= 2 && taller.whole, { above, taller });
   await app.picture(join(pictures, '5-building-taller.png'), { width: 1240, height: 880 });
   await app.js(`const line = document.querySelector('.divider'); line.focus(); for (const key of ['ArrowUp', 'ArrowLeft']) line.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); document.querySelector('.console .xterm-helper-textarea').focus();`); await sleep(250);
