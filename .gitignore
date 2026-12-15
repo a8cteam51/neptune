@@ -1,2 +1,6 @@
-node_modules
-dist
+node_modules/
+out/
+dist/
+.userdata/
+*.log
+.DS_Store
