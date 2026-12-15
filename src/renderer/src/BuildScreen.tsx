@@ -149,8 +149,7 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
         </footer>
       </aside>
 
-      <main className="work">
-        <div className={`panes${picture && !hidden ? ' with-picture' : ''}`}>
+      <main className={`work${picture && !hidden ? ' with-picture' : ''}`}>
         {picture && (
           <section className="pane browser" aria-labelledby="browser-title">
             <header>
@@ -174,7 +173,6 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
           </header>
           <TerminalView key={build.id} name="build" label="Claude Code" />
         </section>
-        </div>
       </main>
 
       <Sheet open={large && !!picture} title="Claude's browser" onClose={() => setLarge(false)} className="picture">

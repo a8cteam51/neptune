@@ -164,7 +164,7 @@ p.error .icon { margin-top: 1px; }
 .drop-cover p { font-size: 15px; font-weight: 600; color: var(--accent); }
 
 /* A run */
-.build { height: 100%; display: grid; grid-template-columns: 248px minmax(0, 1fr); }
+.build { height: 100%; display: grid; grid-template-columns: 248px minmax(0, 1fr); container-type: inline-size; }
 .side { position: relative; display: flex; flex-direction: column; min-height: 0; padding-top: 52px; background: var(--side); border-right: 1px solid var(--line); }
 /* The window's own buttons sit here, and the window is dragged by it. */
 .side::before { content: ""; position: absolute; inset: 0 0 auto; height: 52px; -webkit-app-region: drag; }
@@ -206,11 +206,10 @@ svg.mark { color: var(--good); }
 .opens .icon { color: var(--accent); }
 .side footer { display: flex; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
 
-.work { container-type: inline-size; min-width: 0; min-height: 0; background: var(--term); }
-.panes { height: 100%; display: flex; flex-direction: column; }
+.work { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term); }
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pane > header { flex: none; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 8px 0 14px; }
-.panes > .pane:first-child > header { height: 52px; -webkit-app-region: drag; }
+.work > .pane:first-child > header { height: 52px; -webkit-app-region: drag; }
 .pane > header h2 { flex: none; }
 .browser { flex: none; background: var(--bg); border-bottom: 1px solid var(--line); }
 .caption { flex: 1; min-width: 0; overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
@@ -228,8 +227,8 @@ svg.mark { color: var(--good); }
 /* xterm paints black under its own background, and a pixel of it shows at the edges. */
 .term .xterm-viewport { background-color: var(--term); scrollbar-width: none; }
 /* With room, the picture sits beside the terminal rather than above it. */
-@container (min-width: 1100px) {
-  .panes.with-picture { display: grid; grid-template-columns: minmax(640px, 1fr) minmax(380px, .8fr); }
+@container (min-width: 1348px) {
+  .work.with-picture { display: grid; grid-template-columns: minmax(640px, 1fr) minmax(380px, .8fr); }
   .with-picture > .browser { grid-column: 2; grid-row: 1; border-bottom: 0; border-left: 1px solid var(--line); }
   .with-picture > .terminal { grid-column: 1; grid-row: 1; }
   .with-picture > .terminal > header { height: 52px; -webkit-app-region: drag; }
