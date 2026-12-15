@@ -11,10 +11,9 @@ Neptune is a window around the [html-to-block-theme](https://github.com/a8cteam5
 Neptune checks all of this when it opens. Where it can fix something, it shows a button that runs the command in front of you.
 
 - A Mac.
-- [Claude Code](https://claude.com/claude-code), signed in with a paid Claude plan. An API key, a cloud provider or a `setup-token` is not enough: the build compares pages in Chrome, and Claude in Chrome needs a plan sign-in.
-- The html-to-block-theme plugin, and Studio's tools connected to Claude Code.
+- [Claude Code](https://claude.com/claude-code), signed in. A Claude plan is what it has been tried with; an API key or a cloud provider has not been.
+- The html-to-block-theme plugin, 0.30.0 or later, and Studio's tools connected to Claude Code.
 - [WordPress Studio](https://developer.wordpress.com/studio/), with its command line turned on in its settings.
-- Google Chrome with the [Claude extension](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn), signed in to the same Claude account and allowed on `localhost` and `127.0.0.1`. Neptune cannot see this, so it asks you to confirm it.
 - Node.js 22 or later, Python 3 and Git.
 - Optional: [Kosh](https://github.com/a8cteam51/kosh), which tests the finished site.
 
@@ -27,7 +26,7 @@ Neptune checks all of this when it opens. Where it can fix something, it shows a
    - **Forms:** which plugin the forms use. Only Jetpack forms are built; for any other plugin each form is left as a marked placeholder.
 4. Press **Start the build**. If Claude asks whether you trust the site's folder, answer in the terminal.
 
-The sidebar shows how far the build is and says when Claude needs an answer. A build can take a few hours. The Mac is kept awake while it runs, but closing a laptop's lid still puts it to sleep.
+The sidebar shows how far the build is and says when Claude needs an answer. Above the terminal is a picture of Claude's browser, where it compares the design with the site. It is taken every five seconds, when something has changed. A build can take a few hours. The Mac is kept awake while it runs, but closing a laptop's lid still puts it to sleep.
 
 Closing the window leaves the build running. Quitting stops it, and **Carry on** under Recent builds picks it up again.
 
@@ -41,7 +40,7 @@ Neptune is not notarised by Apple, so macOS blocks it the first time. Try to ope
 
 Neptune starts the `claude` command you installed, unchanged, as a Terminal window would. It never asks for, reads or stores your Claude sign-in. Your own Claude Code settings and plugins apply to the build.
 
-It gives Claude permission to read the folder you chose, and starts it in the site's folder.
+It gives Claude permission to read the folder you chose and to use Neptune's browser, and starts it in the site's folder.
 
 ## Work on it
 
@@ -53,15 +52,20 @@ npm run package    # dist/Neptune-<version>-arm64.zip and -x64.zip
 ```
 
 - `src/main`: the checks, the folder and site handling, the terminal, and the progress read from the site's `.h2bt/` files, which the plugin writes.
+- `src/main/browser.ts`, `browser-tools.ts` and `mcp.ts`: Claude's browser, what Claude can do in it, and the local address Claude reaches it at.
+- `plugin`: a small Claude Code plugin that Neptune loads for its own sessions. Its one skill tells Claude how to use this browser where the html-to-block-theme guides name Claude in Chrome.
 - `src/renderer`: the window.
 - `src/shared/types.ts`: what the two say to each other.
 
 The questions are the plugin's own settings (`userConfig` in its `plugin.json`), those its html-to-block-theme skill reads. A setting a later version adds is asked in the plugin's own words until `Questions.tsx` has better ones. The answers are passed for that one session with `--settings`, so nothing is written to the person's Claude Code settings. They start from the last build's answers, then from what the person set with `/plugin configure`, then from the plugin's defaults.
 
+Claude's browser is a page out of sight, always 1600 by 1000, so what Claude measures does not depend on your window. It loads only pages served on this Mac. Claude reaches it over MCP at a `127.0.0.1` address that needs a token, which is new for each build and is in a file only you can read. The html-to-block-theme plugin is told to use it through its `browser` setting, and Claude in Chrome is off for the session.
+
 The model and effort a build runs at are read from the installed plugin, so a new plugin version needs no new Neptune. Claude reports whether it is working or waiting through [OSC 7501](https://code.claude.com/docs/en/terminal-config), which needs Claude Code 2.1.295 or later.
 
 ## Known limits
 
-- One build at a time, because a build drives your one Chrome.
+- One build at a time.
+- Kosh tests the finished site in a browser of its own, which the picture does not show.
 - Stopping a build leaves the plugin's local preview server running until the build is carried on or the Mac restarts.
 - There is no automatic update.

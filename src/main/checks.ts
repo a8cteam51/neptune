@@ -8,6 +8,8 @@ import { compareVersions, parseJson, run, which } from './shell';
 
 // The plugin needs 2.1.275; reporting whether Claude is working or waiting needs 2.1.295 (OSC 7501).
 const CLAUDE_FLOOR = '2.1.295';
+// The first that takes an app's own browser.
+const PLUGIN_FLOOR = '0.30.0';
 const NODE_FLOOR = '22.0.0';
 
 /** The plugin's version on GitHub, or null when that cannot be read. */
@@ -21,7 +23,7 @@ async function latestPlugin(): Promise<string | null> {
   }
 }
 
-export async function runChecks(extensionConfirmed: boolean): Promise<Check[]> {
+export async function runChecks(): Promise<Check[]> {
   const claude = await which('claude');
   return (await Promise.all([
     claude ? claudeVersion() : missingClaude(),
@@ -29,8 +31,6 @@ export async function runChecks(extensionConfirmed: boolean): Promise<Check[]> {
     claude ? plugin() : null,
     studio(),
     claude ? studioMcp() : null,
-    chrome(),
-    extension(extensionConfirmed),
     appleTool('python', 'Python 3', 'python3'),
     appleTool('git', 'Git', 'git'),
     node(),
@@ -50,15 +50,12 @@ async function claudeVersion(): Promise<Check> {
     : { id: 'claude', label: 'Claude Code', state: 'ok', detail: version };
 }
 
-// Claude in Chrome works only with a Claude account signed in through /login: not an API key, a cloud provider or a setup-token.
 async function signIn(): Promise<Check> {
   const status = parseJson((await run('claude', ['auth', 'status'])).stdout) as { loggedIn?: boolean; authMethod?: string; subscriptionType?: string } | null;
   const base = { id: 'signin', label: 'Claude account' } as const;
   const fix = { label: 'Sign in', command: 'claude auth login' };
   if (!status?.loggedIn) return { ...base, state: 'missing', detail: 'Claude Code is not signed in.', fix };
-  if (status.authMethod !== 'claude.ai') {
-    return { ...base, state: 'missing', detail: 'Claude Code is using an API key, a token or a cloud provider. The build compares pages in Chrome, and that needs a Claude plan sign-in.', fix };
-  }
+  if (status.authMethod !== 'claude.ai') return { ...base, state: 'ok', detail: 'Using an API key, a token or a cloud provider' };
   return { ...base, state: 'ok', detail: status.subscriptionType ? `Signed in, ${status.subscriptionType} plan` : 'Signed in' };
 }
 
@@ -70,9 +67,9 @@ async function plugin(): Promise<Check> {
     return { ...base, state: 'missing', detail: 'Not installed in Claude Code.', fix: { label: 'Install', command: `claude plugin install html-to-block-theme --marketplace ${REPO}` } };
   }
   if (!found.enabled) return { ...base, state: 'missing', detail: 'Installed, but switched off.', fix: { label: 'Switch on', command: `claude plugin enable ${PLUGIN}` } };
-  if (latest && compareVersions(found.version, latest) < 0) {
-    return { ...base, state: 'old', detail: `${found.version} is installed. ${latest} is out.`, fix: { label: 'Update', command: `claude plugin marketplace update ${MARKETPLACE} && claude plugin update ${PLUGIN}` } };
-  }
+  const fix = { label: 'Update', command: `claude plugin marketplace update ${MARKETPLACE} && claude plugin update ${PLUGIN}` };
+  if (compareVersions(found.version, PLUGIN_FLOOR) < 0) return { ...base, state: 'missing', detail: `${found.version} is too old. Neptune needs ${PLUGIN_FLOOR} or later.`, fix };
+  if (latest && compareVersions(found.version, latest) < 0) return { ...base, state: 'old', detail: `${found.version} is installed. ${latest} is out.`, fix };
   return { ...base, state: 'ok', detail: found.version };
 }
 
@@ -91,21 +88,6 @@ async function studioMcp(): Promise<Check> {
   return (await run('claude', ['mcp', 'get', 'wordpress-studio'], 45000)).ok
     ? { ...base, state: 'ok', detail: 'Connected' }
     : { ...base, state: 'missing', detail: "Claude Code cannot reach Studio's block checker yet.", fix: { label: 'Connect', command: 'claude mcp add --scope user wordpress-studio -- studio mcp' } };
-}
-
-async function chrome(): Promise<Check> {
-  const base = { id: 'chrome', label: 'Google Chrome' } as const;
-  const found = ['/Applications/Google Chrome.app', join(homedir(), 'Applications/Google Chrome.app')].some((path) => existsSync(path));
-  return found ? { ...base, state: 'ok', detail: 'Installed' } : { ...base, state: 'missing', detail: 'The build compares pages in Chrome.', link: { label: 'Get Chrome', url: 'https://www.google.com/chrome/' } };
-}
-
-// Nothing outside Chrome says reliably that the extension is there and allowed, so the person says so.
-async function extension(confirmed: boolean): Promise<Check> {
-  return {
-    id: 'chrome-extension', label: 'Claude in Chrome extension', state: confirmed ? 'ok' : 'confirm',
-    detail: confirmed ? 'You said this is set up' : 'Install it, sign in with the same Claude account, and allow it on localhost and 127.0.0.1.',
-    link: { label: 'Get the extension', url: 'https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn' },
-  };
 }
 
 // macOS has stand-ins for these in /usr/bin that only offer to install Apple's command line tools: running one opens a dialog.

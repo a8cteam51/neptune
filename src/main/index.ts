@@ -1,11 +1,14 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerSaveBlocker, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Activity, Answers, Api, Build, BuildRequest, BuildState, Check, FixState, RecentBuild, TerminalName } from '@shared/types';
+import type { Activity, Answers, Api, BrowserPicture, Build, BuildRequest, BuildState, Check, FixState, RecentBuild, TerminalName } from '@shared/types';
+import { Browser } from './browser';
+import { browserTools } from './browser-tools';
 import { runChecks } from './checks';
 import { inspectDesign } from './design';
+import { serveTools } from './mcp';
 import { PLUGIN, problemWith, questions, sessionModel } from './plugin';
 import { readProgress } from './progress';
 import { refreshShellEnv, shellEnv } from './shell';
@@ -23,8 +26,8 @@ let lastChecks: Check[] = [];
 // --- What the app remembers
 
 /** `answers` holds only what the person chose over what Claude Code would use, so that a default can still change. */
-interface Memory { builds: Build[]; extensionConfirmed: boolean; answers: Answers }
-const NOTHING: Memory = { builds: [], extensionConfirmed: false, answers: {} };
+interface Memory { builds: Build[]; answers: Answers }
+const NOTHING: Memory = { builds: [], answers: {} };
 const memoryFile = () => join(app.getPath('userData'), 'app.json');
 function remembered(): Memory {
   try { return { ...NOTHING, ...JSON.parse(readFileSync(memoryFile(), 'utf8')) }; } catch { return NOTHING; }
@@ -36,7 +39,40 @@ function remember(change: Partial<Memory>): void {
 
 const send = (event: string, payload: unknown) => { if (window && !window.isDestroyed()) window.webContents.send(`event:${event}`, payload); };
 
-// --- The build: one at a time, because a build drives the person's one Chrome
+// --- Claude's browser: one for each build, for as long as the build is open
+
+/** The name Claude sees the tools under, as mcp__neptune__navigate. */
+const SERVER = 'neptune';
+let browser: { browser: Browser; close(): void } | null = null;
+let picture: BrowserPicture | null = null;
+const show = (next: BrowserPicture | null) => { picture = next; send('picture', next); };
+
+function closeBrowser(): void {
+  browser?.close();
+  browser = null;
+  show(null);
+}
+
+/** Opens it, signed in to the site, and gives what `claude` needs to find it. */
+async function openBrowser(record: Build): Promise<{ flags: string[]; allow: string[]; options: Answers }> {
+  closeBrowser();
+  const page = new Browser('persist:build', show);
+  const server = await serveTools(SERVER, browserTools(page, record.sitePath)).catch((error) => { page.dispose(); throw error; });
+  browser = { browser: page, close: () => { server.close(); page.dispose(); } };
+  // Studio signs in whoever opens this address on this Mac. When it does not, Claude finds the sign-in page and says so.
+  await page.navigate(`${record.siteUrl.replace(/\/+$/, '')}/studio-auto-login?redirect_to=${encodeURIComponent('/wp-admin/')}`).catch(() => {});
+  // In a file only this person can read, because a command's arguments can be read by every program on the Mac.
+  const config = join(app.getPath('userData'), 'browser.json');
+  rmSync(config, { force: true });
+  writeFileSync(config, JSON.stringify({ mcpServers: { [SERVER]: { type: 'http', url: server.url, headers: { Authorization: `Bearer ${server.token}` }, timeout: 180_000, alwaysLoad: true } } }), { mode: 0o600 });
+  return {
+    flags: ['--no-chrome', '--mcp-config', config, '--plugin-dir', join(app.getAppPath(), 'plugin')],
+    allow: [`mcp__${SERVER}`, 'Skill(neptune:browser)'],
+    options: { browser: 'neptune:browser' },
+  };
+}
+
+// --- The build: one at a time
 
 let build: { record: Build; terminal: Terminal; activity: Activity; timer: NodeJS.Timeout; awake: number; sent: string } | null = null;
 let starting = false;
@@ -71,14 +107,15 @@ const ACTIVITY: Record<string, Activity> = { working: 'working', blocked: 'needs
 async function launch(record: Build, args: string[]): Promise<void> {
   const { model, effort } = await sessionModel();
   const env = await shellEnv();
+  const own = await openBrowser(record);
   // The design is read where it is. A rule to read it is enough, and less than --add-dir, which asks about the folder at every
   // start, does not report that it is asking, and lets Claude write there.
   // The answers stand in for the plugin's settings in this session only: the person's own settings are not written to.
   const settings = JSON.stringify({
-    permissions: { allow: [`Read(/${record.designDir}/**)`] },
-    ...(Object.keys(record.answers ?? {}).length ? { pluginConfigs: { [PLUGIN]: { options: record.answers } } } : {}),
+    permissions: { allow: [`Read(/${record.designDir}/**)`, ...own.allow] },
+    pluginConfigs: { [PLUGIN]: { options: { ...record.answers, ...own.options } } },
   });
-  const flags = ['--model', model, '--effort', effort, '--chrome', '--settings', settings, ...(record.auto ? ['--permission-mode', 'auto'] : [])];
+  const flags = ['--model', model, '--effort', effort, '--settings', settings, ...own.flags, ...(record.auto ? ['--permission-mode', 'auto'] : [])];
   const terminal: Terminal = new Terminal('/usr/bin/env', ['claude', ...args, ...flags], record.sitePath, env, {
     data: (data) => send('terminal', { name: 'build', data }),
     status: (state) => { if (build?.terminal === terminal) setActivity(ACTIVITY[state] ?? build.activity); },
@@ -95,6 +132,7 @@ async function launch(record: Build, args: string[]): Promise<void> {
 }
 
 function endBuild(): void {
+  closeBrowser();
   if (!build) return;
   const { terminal, timer, awake } = build;
   build = null;
@@ -178,9 +216,8 @@ const terminalNamed = (name: TerminalName) => (name === 'build' ? build?.termina
 const handlers: Omit<Api, 'on' | 'pathForFile'> = {
   async checks() {
     refreshShellEnv();
-    return (lastChecks = await runChecks(remembered().extensionConfirmed));
+    return (lastChecks = await runChecks());
   },
-  async confirmExtension(done) { remember({ extensionConfirmed: done }); },
   runFix,
   async closeFix() { fix?.terminal.kill(); fix = null; send('fix', null); },
   async pickDesign() {
@@ -201,7 +238,7 @@ const handlers: Omit<Api, 'on' | 'pathForFile'> = {
   resumeBuild,
   async stopBuild() { build?.terminal.kill(); },
   async leaveBuild() { if (!build?.terminal.alive) { endBuild(); publish(); } },
-  async current() { return { build: buildState(), fix: fix?.state ?? null }; },
+  async current() { return { build: buildState(), fix: fix?.state ?? null, picture }; },
   async open(what) {
     if (!build) return;
     const { siteUrl, sitePath } = build.record;
@@ -228,7 +265,7 @@ function showWindow(): void {
 
 function createWindow(): void {
   window = new BrowserWindow({
-    width: 1180, height: 780, minWidth: 860, minHeight: 560, show: false, titleBarStyle: 'hiddenInset', backgroundColor: '#f4f3f0',
+    width: 1240, height: 880, minWidth: 860, minHeight: 600, show: false, titleBarStyle: 'hiddenInset', backgroundColor: '#f4f3f0',
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), backgroundThrottling: false },
   });
   window.once('ready-to-show', () => { if (!HIDDEN) window?.show(); });

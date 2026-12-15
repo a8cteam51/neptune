@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Activity, BuildState, Progress } from '@shared/types';
+import type { Activity, BrowserPicture, BuildState, Progress } from '@shared/types';
 import { TerminalView } from './TerminalView';
 
 const STAGES: { phase: Progress['phase']; label: string }[] = [
@@ -28,9 +28,21 @@ const NOTES: Partial<Record<Activity, string>> = {
   ended: 'What is built so far is on the site.',
 };
 
-export function BuildScreen({ state }: { state: BuildState }) {
+/** What the picture is of, in a person's words. */
+function looking({ url, title }: BrowserPicture): string {
+  const { pathname, searchParams } = new URL(url);
+  if (pathname.endsWith('/_h2bt/viewport.html')) {
+    const page = [searchParams.get('a'), searchParams.get('b')].find((side) => side && !/^https?:/.test(side))?.replace(/^\//, '');
+    const width = searchParams.get('w');
+    return `Design beside the site${page ? `: ${page}` : ''}${width ? `, ${width} pixels wide` : ''}`;
+  }
+  return title || url;
+}
+
+export function BuildScreen({ state, picture }: { state: BuildState; picture: BrowserPicture | null }) {
   const { build, activity, progress } = state;
   const [asking, setAsking] = useState(false);
+  const [hidden, setHidden] = useState(false);
   const { text, tone } = headline(activity, progress.phase);
   const finished = progress.phase === 'done' && activity !== 'working';
   const at = ORDER.indexOf(progress.phase);
@@ -86,7 +98,18 @@ export function BuildScreen({ state }: { state: BuildState }) {
           )}
         </footer>
       </aside>
-      <main><TerminalView key={build.id} name="build" label="Claude Code" /></main>
+      <main>
+        {picture && (
+          <section className="browser" aria-label="Claude's browser">
+            <header>
+              <p><strong>Claude's browser</strong> <span>{looking(picture)}</span></p>
+              <button className="text" aria-expanded={!hidden} onClick={() => setHidden(!hidden)}>{hidden ? 'Show' : 'Hide'}</button>
+            </header>
+            {!hidden && <img src={`data:image/jpeg;base64,${picture.image}`} alt={`Claude's browser: ${looking(picture)}`} />}
+          </section>
+        )}
+        <TerminalView key={build.id} name="build" label="Claude Code" />
+      </main>
     </div>
   );
 }

@@ -2,14 +2,14 @@ import { useState } from 'react';
 import type { Check, FixState } from '@shared/types';
 import { TerminalView } from './TerminalView';
 
-const WORDS = { ok: 'Ready', missing: 'Needed', old: 'Update', optional: 'Optional', confirm: 'Check' };
+const WORDS = { ok: 'Ready', missing: 'Needed', old: 'Update', optional: 'Optional' };
 
-export function Checks({ checks, fix, onAgain, onConfirm }: { checks: Check[] | null; fix: FixState | null; onAgain(): void; onConfirm(done: boolean): void }) {
+export function Checks({ checks, fix, onAgain }: { checks: Check[] | null; fix: FixState | null; onAgain(): void }) {
   const [all, setAll] = useState(false);
   if (!checks) return <section className="checks"><h2>This Mac</h2><p className="quiet">Checking…</p></section>;
 
   const open = checks.filter((check) => check.state !== 'ok');
-  const blocked = open.filter((check) => check.state === 'missing' || check.state === 'confirm').length;
+  const blocked = open.filter((check) => check.state === 'missing').length;
   const shown = all ? checks : open;
   return (
     <section className="checks">
@@ -20,14 +20,12 @@ export function Checks({ checks, fix, onAgain, onConfirm }: { checks: Check[] | 
           <li key={check.id} className={check.state}>
             <div className="line"><strong>{check.label}</strong><span className="state">{WORDS[check.state]}</span></div>
             <p>{check.detail}</p>
-            {(check.fix || check.link || check.id === 'chrome-extension') && check.state !== 'ok' && (
+            {(check.fix || check.link) && check.state !== 'ok' && (
               <div className="row">
                 {check.fix && <button disabled={fix?.running} title={check.fix.command} onClick={() => void window.app.runFix(check.id)}>{check.fix.label}</button>}
                 {check.link && <button onClick={() => void window.app.openLink(check.link!.url)}>{check.link.label}</button>}
-                {check.state === 'confirm' && <button onClick={() => onConfirm(true)}>I've done this</button>}
               </div>
             )}
-            {check.id === 'chrome-extension' && check.state === 'ok' && <button className="text" onClick={() => onConfirm(false)}>Not set up after all</button>}
           </li>
         ))}
       </ul>
