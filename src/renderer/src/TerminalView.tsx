@@ -42,10 +42,16 @@ export function TerminalView({ name, label }: { name: TerminalName; label: strin
     });
 
     // Its width in columns is on the page for the checks: Claude Code needs about 80.
-    const resized = terminal.onResize(({ cols, rows }) => { if (box.current) box.current.dataset.cols = String(cols); void window.app.terminalResize(name, cols, rows); });
+    // Claude Code draws its screen again at each new size, so it hears of one when the dragging pauses.
+    let settling: ReturnType<typeof setTimeout>;
+    const resized = terminal.onResize(({ cols, rows }) => {
+      if (box.current) box.current.dataset.cols = String(cols);
+      clearTimeout(settling);
+      settling = setTimeout(() => void window.app.terminalResize(name, cols, rows), 100);
+    });
     const observer = new ResizeObserver(() => { if (box.current?.offsetWidth) fit.fit(); });
     observer.observe(box.current!);
-    return () => { gone = true; observer.disconnect(); off(); typed.dispose(); resized.dispose(); terminal.dispose(); };
+    return () => { gone = true; clearTimeout(settling); observer.disconnect(); off(); typed.dispose(); resized.dispose(); terminal.dispose(); };
   }, [name]);
 
   return <div className="term" ref={box} role="group" aria-label={label} />;

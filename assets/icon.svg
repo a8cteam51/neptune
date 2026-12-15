@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#15235c"/>
+      <stop offset="1" stop-color="#0a1030"/>
+    </linearGradient>
+    <linearGradient id="planet" x1="0.3" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#6fc3ff"/>
+      <stop offset="0.45" stop-color="#2f7df0"/>
+      <stop offset="1" stop-color="#1b3fb0"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+    <clipPath id="globe"><circle cx="512" cy="1010" r="470"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
+    <circle cx="512" cy="1010" r="470" fill="url(#planet)"/>
+    <path d="M100 760 C300 700 520 800 924 700 L924 742 C560 838 320 744 100 800 Z" fill="#fff" opacity=".12" clip-path="url(#globe)"/>
+  </g>
+  <g fill="none" stroke="#fff" stroke-width="46" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 262 V776"/>
+    <path d="M336 318 V420 A176 164 0 0 0 688 420 V318"/>
+    <path d="M430 686 H594"/>
+  </g>
+  <g fill="#fff" stroke="#fff" stroke-width="22" stroke-linejoin="round">
+    <path d="M512 206 L556 286 H468 Z"/>
+    <path d="M336 266 L376 338 H296 Z"/>
+    <path d="M688 266 L728 338 H648 Z"/>
+  </g>
+</svg>

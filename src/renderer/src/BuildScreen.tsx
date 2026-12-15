@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fromFigma, makesTheme, type Activity, type Api, type BrowserPicture, type BuildState, type Progress, type Route } from '@shared/types';
+import { Divider, useSplit } from './Divider';
 import { Icon, type IconName } from './Icons';
 import { Sheet } from './Sheet';
 import { ROUTES } from './StartScreen';
@@ -69,6 +70,7 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
   const [asking, setAsking] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [large, setLarge] = useState(false);
+  const split = useSplit();
   const theme = makesTheme(build.route);
   const status = statusOf(activity, progress.phase, build.route, progress.hasPages, build.id);
   const finished = progress.phase === 'done' && activity !== 'working';
@@ -151,7 +153,7 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
         </footer>
       </aside>
 
-      <main className={`work${picture && !hidden ? ' with-picture' : ''}`}>
+      <main className={`work${picture && !hidden ? ' with-picture' : ''}`} style={split.style}>
         {picture && (
           <section className="pane browser" aria-labelledby="browser-title">
             <header>
@@ -167,6 +169,7 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
             )}
           </section>
         )}
+        {picture && !hidden && <Divider {...split} />}
         <section className={`pane console ${activity}`} aria-labelledby="terminal-title">
           <header>
             <h2 id="terminal-title">Claude Code</h2>

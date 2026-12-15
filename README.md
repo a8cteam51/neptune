@@ -42,7 +42,7 @@ From a Figma file:
    - **Forms:** which plugin the forms use. Only Jetpack forms are built; for any other plugin each form is left as a marked placeholder.
 5. Press **Start the build**, or **Start converting** for Figma to HTML. If Claude asks whether you trust the folder it works in, answer in the terminal.
 
-The sidebar shows how far the build is and what to do next, such as answering Claude in the terminal. Above the terminal, or beside it in a wide window, is a picture of Claude's browser, where it compares the design with the site. It is taken every five seconds, when something has changed. A build can take a few hours. The Mac is kept awake while it runs, but closing a laptop's lid still puts it to sleep.
+The sidebar shows how far the build is and what to do next, such as answering Claude in the terminal. Above the terminal, or beside it in a wide window, is a picture of Claude's browser, where it compares the design with the site. It is taken every five seconds, when something has changed. Drag the line between the two to resize them, and double-click it to put it back. A build can take a few hours. The Mac is kept awake while it runs, but closing a laptop's lid still puts it to sleep.
 
 Closing the window leaves the build running. Quitting stops it, and **Carry on** under Recent runs picks it up again.
 
