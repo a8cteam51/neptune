@@ -25,6 +25,7 @@ const line = args.join(' ');
 if (line === '--version') console.log((has('old-claude') ? '2.0.1' : '2.1.400') + ' (Claude Code)');
 else if (line === 'auth status') console.log(JSON.stringify({ loggedIn: !has('signed-out'), authMethod: has('api-key') ? 'api_key' : 'claude.ai', subscriptionType: 'max' }));
 else if (line === 'plugin list --json') console.log(JSON.stringify(has('plugin') ? [{ id: 'html-to-block-theme@a8cteam51-claude-code-plugins', version: '99.0.0', enabled: true, installPath: ${JSON.stringify(at('plugin'))} }] : []));
+else if (line.startsWith('plugin configure')) console.log(JSON.stringify({ inputs: { github_org: '', blocks_repo: '', forms_plugin: has('own-forms') ? 'wpforms-lite' : '' } }));
 else if (line.startsWith('plugin install')) { log(); console.log('Installing', args[2]); fs.writeFileSync(path.join(S, 'plugin'), ''); }
 else if (line.startsWith('mcp get')) process.exit(0);
 else session();
@@ -63,7 +64,16 @@ else {
   fs.writeFileSync(file, JSON.stringify(sites));
 }
 `);
-for (const name of ['claude', 'studio']) chmodSync(at('bin', name), 0o755);
+put(at('bin/git'), `${common}
+if (args[0] === '--version') console.log('git version 2.55.0');
+else { log({ prompt: process.env.GIT_TERMINAL_PROMPT }); process.exit(args.join(' ').includes('jane-doe/blocks') ? 0 : 128); }
+`);
+for (const name of ['claude', 'studio', 'git']) chmodSync(at('bin', name), 0o755);
+put(at('plugin/.claude-plugin/plugin.json'), JSON.stringify({ userConfig: {
+  github_org: { type: 'string', title: 'Organisation', default: 'a8cteam51' }, blocks_repo: { type: 'string', title: 'Blocks repository', default: 'a8cteam51/blocks' },
+  forms_plugin: { type: 'string', title: 'Forms plugin', default: 'jetpack' }, later: { type: 'string', title: 'A later setting', description: 'In its own words.', default: 'as usual' },
+} }));
+put(at('plugin/skills/html-to-block-theme/SKILL.md'), 'Blocks ${user_config.blocks_repo}, forms ${user_config.forms_plugin}, later ${user_config.later}.');
 put(at('plugin/agents/blueprint-analyzer.md'), '---\nname: blueprint-analyzer\nmodel: model-from-plugin\neffort: medium\n---\nmodel: not-this\n');
 put(at('plugin/agents/section-builder.md'), '---\nname: section-builder\nmodel: other\neffort: high\n---\n');
 
@@ -138,6 +148,22 @@ try {
   check('a site on WordPress 7.1 cannot be built on', await app.js(`return /runs WordPress 7.1.3/.test(document.body.innerText) && document.querySelector('form .primary').disabled`));
   await choose('#site', 'new');
 
+  // The plugin's decisions
+  const labels = await app.js(`return [...document.querySelectorAll('.question label')].map((label) => label.innerText)`);
+  check('the settings this skill reads are asked, a new one in its own words, and the Figma one is not', same(labels, ['When the design needs a block WordPress lacks', 'Forms', 'A later setting']), labels);
+  await choose('#q-forms_plugin', 'other');
+  await app.until('the empty answer', `return document.querySelector('#q-forms_plugin-other')`);
+  check('an answer left empty holds the start back', await app.js(`return document.querySelector('form .primary').disabled`));
+  await choose('#q-forms_plugin-other', 'gravityforms');
+  await choose('#q-blocks_repo', 'other');
+  await app.until('the repository field', `return document.querySelector('#q-blocks_repo-other')`);
+  await choose('#q-blocks_repo-other', 'jane-doe/missing');
+  await app.press('Start the build');
+  await app.until('the refusal', `return /jane-doe\\/missing could not be read on GitHub/.test(document.querySelector('.error')?.innerText ?? '')`);
+  check('a blocks repository that cannot be read is refused before a site is made, and git asks nobody', !calls().some((call) => call.command === 'studio') && calls().at(-1).prompt === '0', calls());
+  await choose('#q-blocks_repo-other', 'jane-doe/blocks');
+  await app.picture(join(pictures, '3-questions.png'), { height: 1000 });
+
   // A start that fails
   writeFileSync(at('state/studio-fails'), '');
   await app.press('Start the build');
@@ -154,7 +180,9 @@ try {
   const site = at('sites/northwind-bakery');
   const flag = (name) => session.args[session.args.indexOf(name) + 1];
   check('Claude starts in the new site, on the model and effort the plugin names, with Chrome and auto mode', session.cwd === site && flag('--model') === 'model-from-plugin' && flag('--effort') === 'high' && session.args.includes('--chrome') && flag('--permission-mode') === 'auto', session);
-  check('it may read the design folder, and is given no other folder to work in', same(JSON.parse(flag('--settings')), { permissions: { allow: [`Read(/${at('designs/Northwind Bakery')}/**)`] } }) && !session.args.includes('--add-dir'), session.args);
+  check('it may read the design folder, and is given no other folder to work in', same(JSON.parse(flag('--settings')).permissions, { allow: [`Read(/${at('designs/Northwind Bakery')}/**)`] }) && !session.args.includes('--add-dir'), session.args);
+  const given = JSON.parse(flag('--settings')).pluginConfigs;
+  check('the answers are given to the plugin for this session', same(given, { 'html-to-block-theme@a8cteam51-claude-code-plugins': { options: { blocks_repo: 'jane-doe/blocks', forms_plugin: 'gravityforms', later: 'as usual' } } }), given);
   check('its first message runs the skill, with the design, the site and the notes as typed', session.args[0].startsWith('/html-to-block-theme:html-to-block-theme ') && session.args[0].includes(at('designs/Northwind Bakery')) && session.args[0].includes(site) && session.args[0].endsWith('\n\nThe "Order" button goes\nto the shop; $HOME stays as it is.'), session.args[0]);
   check('nothing of a Claude session around the app reaches it', same(session.nested, []) && /UTF-8/i.test(session.lang), session);
 
@@ -185,6 +213,7 @@ try {
   await app.press('Carry on');
   await app.until('a fresh start', `return /needs your answer/.test(document.body.innerText)`);
   check('with no conversation kept, it starts again on the same site', calls().at(-1).cwd === site && calls().at(-1).args.includes('--session-id') && !calls().at(-1).args.includes('--resume'), calls().at(-1));
+  check('with the same answers', same(JSON.parse(calls().at(-1).args[calls().at(-1).args.indexOf('--settings') + 1]).pluginConfigs, given));
   await type('d');
   await app.until('the end', `return /The theme is finished/.test(document.body.innerText) && /Open report/.test(document.body.innerText)`);
   check('the end shows, with the report', true);
@@ -196,11 +225,16 @@ try {
   app = await start();
   await app.until('the list', `return /Northwind Bakery/.test(document.querySelector('.recent')?.innerText ?? '')`);
   check('the build is still listed after a restart', await app.js(`return /Finished/.test(document.querySelector('.recent').innerText)`));
+  writeFileSync(at('state/own-forms'), '');
+  const next = Object.fromEntries((await app.js('return await app.questions()')).map(({ key, value }) => [key, value]));
+  check('the next build starts from the last answers', same(next, { blocks_repo: 'jane-doe/blocks', forms_plugin: 'gravityforms', later: 'as usual' }), next);
   // An existing site that is stopped
-  await app.js(`await app.startBuild({ designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { path: ${JSON.stringify(at('sites/stopped'))} }, notes: '', auto: false })`);
+  await app.js(`await app.startBuild({ designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { path: ${JSON.stringify(at('sites/stopped'))} }, notes: '', answers: {}, auto: false })`);
   await app.until('the build', `return document.querySelector('.build')`);
   check('a stopped site is started first, and without the tick there is no auto mode', calls().some((call) => call.command === 'studio' && call.args[1] === 'start' && call.args.includes(at('sites/stopped'))) && !calls().at(-1).args.includes('--permission-mode'), calls().slice(-2));
-  const second = await app.js(`return await app.startBuild({ designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { create: 'x' }, notes: '', auto: false }).then(() => 'started', (e) => e.message)`);
+  const usual = (await app.js('return await app.questions()')).find(({ key }) => key === 'forms_plugin').value;
+  check('with nothing remembered, what the person set in Claude Code comes first', usual === 'wpforms-lite', usual);
+  const second = await app.js(`return await app.startBuild({ designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { create: 'x' }, notes: '', answers: {}, auto: false }).then(() => 'started', (e) => e.message)`);
   check('a second build is refused while one runs', /already running/.test(second), second);
   // Last, because the page is gone afterwards.
   app.js('window.close()').catch(() => {});

@@ -38,11 +38,23 @@ export interface Site {
   build: { phase: string; designDir: string } | null;
 }
 
+/** A decision the plugin leaves to the person, and the answer it would take now. */
+export interface Question {
+  key: string;
+  title: string;
+  description: string;
+  /** The plugin's own default. */
+  usual: string;
+  value: string;
+}
+export type Answers = Record<string, string>;
+
 export interface BuildRequest {
   designDir: string;
   /** An existing site's folder, or a name for a new one. */
   site: { path: string } | { create: string };
   notes: string;
+  answers: Answers;
   /** Claude Code's auto mode: routine commands run without asking. */
   auto: boolean;
 }
@@ -56,6 +68,7 @@ export interface Build {
   siteUrl: string;
   auto: boolean;
   notes: string;
+  answers?: Answers;
   startedAt: string;
 }
 
@@ -99,6 +112,7 @@ export interface Api {
   pickDesign(): Promise<DesignResult | null>;
   inspectDesign(path: string): Promise<DesignResult>;
   sites(): Promise<Site[]>;
+  questions(): Promise<Question[]>;
   recent(): Promise<RecentBuild[]>;
   forget(id: string): Promise<void>;
   startBuild(request: BuildRequest): Promise<void>;
@@ -118,7 +132,7 @@ export interface Api {
 }
 
 export const METHODS = [
-  'checks', 'confirmExtension', 'runFix', 'closeFix', 'pickDesign', 'inspectDesign', 'sites', 'recent', 'forget',
+  'checks', 'confirmExtension', 'runFix', 'closeFix', 'pickDesign', 'inspectDesign', 'sites', 'questions', 'recent', 'forget',
   'startBuild', 'resumeBuild', 'stopBuild', 'leaveBuild', 'current', 'open', 'openLink',
   'terminalAttach', 'terminalInput', 'terminalResize',
 ] as const;

@@ -50,6 +50,7 @@ button.text + button.text { margin-left: 10px; }
 form { display: grid; gap: 6px; margin-top: 22px; }
 form label { font-weight: 600; margin-top: 10px; }
 form label .quiet { font-weight: 400; }
+.question { display: grid; gap: 6px; }
 form .tick { display: flex; gap: 9px; align-items: start; font-weight: 400; margin-top: 14px; }
 form .tick input { margin: 3px 0 0; }
 form .row { margin-top: 16px; gap: 14px; flex-wrap: nowrap; }
