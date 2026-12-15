@@ -12,6 +12,8 @@ const KEEP = /^\/(package\.json|out(\/.*)?|plugin(\/.*)?|node_modules|node_modul
 for (const arch of process.argv[2] ? [process.argv[2]] : ['arm64', 'x64']) {
   const [folder] = await packager({
     dir: root, out: join(root, 'dist'), overwrite: true, platform: 'darwin', arch, name: 'Neptune', appVersion: version,
+    // A placeholder, drawn in icon.svg: the .icns is made from it with sips and iconutil.
+    icon: join(root, 'assets/icon.icns'),
     appBundleId: 'com.a8cteam51.neptune', appCategoryType: 'public.app-category.developer-tools', prune: false, quiet: true, asar: false,
     // The window's own packages are already bundled into out/.
     ignore: (path) => path !== '' && !KEEP.test(path),
