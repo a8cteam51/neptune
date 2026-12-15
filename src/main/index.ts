@@ -22,7 +22,7 @@ let lastChecks: Check[] = [];
 
 // --- What the app remembers
 
-/** `answers` holds only what the person chose over the plugin's own default, so that a default can still change. */
+/** `answers` holds only what the person chose over what Claude Code would use, so that a default can still change. */
 interface Memory { builds: Build[]; extensionConfirmed: boolean; answers: Answers }
 const NOTHING: Memory = { builds: [], extensionConfirmed: false, answers: {} };
 const memoryFile = () => join(app.getPath('userData'), 'app.json');
@@ -122,7 +122,7 @@ async function startBuild(request: BuildRequest): Promise<void> {
     const problem = await problemWith(request.answers);
     if (problem) throw new Error(problem);
     const asked = await questions();
-    remember({ answers: Object.fromEntries(asked.filter(({ key, usual }) => request.answers[key] && request.answers[key] !== usual).map(({ key }) => [key, request.answers[key]])) });
+    remember({ answers: Object.fromEntries(asked.filter(({ key, value }) => request.answers[key] && request.answers[key] !== value).map(({ key }) => [key, request.answers[key]])) });
     const site = 'create' in request.site ? await createSite(request.site.create) : await findSite(request.site.path);
     await startSite(site);
     const record: Build = {
