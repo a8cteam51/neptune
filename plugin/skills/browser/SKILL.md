@@ -30,7 +30,7 @@ Use no other browser for the build: not Claude in Chrome, Chrome DevTools, Playw
 ## fig-to-html's checks
 
 - It loads no file, so serve `<out>/handoff/source/` on `127.0.0.1` and stop the server at the end of the run.
-- `emulate {width, height, reducedMotion: "reduce"}` before `navigate` gives a page any width from 100 up, so no iframe is needed for a phone.
+- `emulate {width, height, reducedMotion: "reduce"}` before `navigate` gives a page any width from 100 up, so no iframe is needed for a phone, whatever the guide says of headless browsers. With no `deviceScaleFactor` the page keeps this Mac's own, often 2; a screenshot is 1 image pixel per CSS pixel all the same.
 - A picture's long edge is kept within 2000 pixels. Compare a tall page a piece at a time: scroll, then `clip`.
 - `page-audit.js` goes to `evaluate` as its `expression`.
 - fig-to-html's reader draws the frames' pictures with a browser of its own. That is not this one, and needs nothing from you.

@@ -133,6 +133,7 @@ try {
   await app.picture(join(pictures, '1-setup.png'));
   await app.press('Install');
   await app.until('the plugin fix', `return /Done/.test(document.querySelector('.fix')?.innerText ?? '')`);
+  await app.picture(join(pictures, '1-installing.png'));
   check('Install runs the plugin install command', same(calls()[0]?.args, ['plugin', 'install', 'html-to-block-theme', '--marketplace', 'a8cteam51/claude-code-plugins']), calls());
   await app.until('the list to follow', `return /1 thing /.test(document.body.innerText)`);
   check('and the list updates by itself', true);
@@ -198,6 +199,8 @@ try {
   writeFileSync(at('state/studio-fails'), '');
   await app.press('Start the build');
   await app.until('the failure', `return /Studio could not make the site. Port 8881 is in use./.test(document.querySelector('.error')?.innerText ?? '')`);
+  await app.js(`document.querySelector('.error').scrollIntoView({ block: 'end' })`);
+  await app.picture(join(pictures, '3-error.png'));
   check("a site Studio cannot make is reported in Studio's words, and Start comes back", await app.js(`return !document.querySelector('form .primary').disabled`));
   rmSync(at('state/studio-fails'));
 
@@ -283,6 +286,7 @@ try {
   await app.until('the question first', `return /carry on later/.test(document.body.innerText)`);
   await app.press('Stop');
   await app.until('the stop', `return /The build has stopped/.test(document.body.innerText)`);
+  await app.picture(join(pictures, '6-stopped.png'));
   await app.press('Back to start');
   await app.until('the list', `return /Recent builds/.test(document.body.innerText) && /Building pages/.test(document.body.innerText)`);
   check('leaving a build closes its browser', await chrome.ask('ping').then(() => false, () => true));
@@ -359,6 +363,9 @@ try {
   await app.press('Back to start');
   await app.until('the list', `return /Finished \\(Figma to HTML\\)/.test(document.querySelector('.recent')?.innerText ?? '')`);
   check('it is listed as what it was', true);
+  await app.js(`document.querySelector('.design button')?.click()`);
+  await sleep(200);
+  await app.picture(join(pictures, '11-recent.png'));
 
   // All the way to a theme, with Kosh, on a site that an earlier build finished.
   writeFileSync(at('state/kosh'), '');

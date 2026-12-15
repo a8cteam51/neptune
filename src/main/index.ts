@@ -169,7 +169,7 @@ const figmaMessage = (record: Build) => {
       `- Where the package goes: --out "${out}"${pagesOf(record).length ? ', which holds a package from an earlier run. Add to it.' : '. There is no earlier package.'}`,
       `- What was said outside the file: ${record.notes.trim() || 'nothing.'}`,
     ].join('\n'),
-    'This session has its own browser for every check in a browser: load the skill neptune:browser before the first one.',
+    'This session has its own browser. Use it for every check in a browser but Kosh\'s: load the skill neptune:browser before the first one.',
   ].join('\n\n');
 };
 
