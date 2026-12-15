@@ -124,7 +124,7 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
                           <li key={page.name} className={page.state}>
                             <Mark state={page.state} busy={page.state === 'building' && busy} />
                             <span>{page.name === 'chrome' ? 'Header and footer' : page.name}</span>
-                            <span className={page.state === 'done' ? 'unseen' : 'word'}>{PAGE_WORDS[page.state]}</span>
+                            <span className={page.state === 'done' ? 'unseen' : 'word'}>{page.state === 'building' && activity === 'ended' ? 'not finished' : PAGE_WORDS[page.state]}</span>
                           </li>
                         ))}
                       </ul>

@@ -41,8 +41,9 @@ p { text-wrap: pretty; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .soft, .hint { color: var(--soft); }
 .hint { font-size: 12px; }
-.good { color: var(--good); }
-.attention { color: var(--attention); }
+/* Coloured words, kept to sentences: the same names mark the tone of whole panes. */
+p.good { color: var(--good); }
+p.attention { color: var(--attention); }
 
 .icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .icon.large { width: 28px; height: 28px; stroke-width: 1.15; }
@@ -94,7 +95,7 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; }
 .sheet footer p { display: flex; align-items: center; gap: 6px; margin-right: auto; min-width: 0; }
 .sheet.fix { width: min(760px, calc(100% - 48px)); }
 .fix > .command { margin: 12px 20px 0; }
-.fix .term { height: min(300px, 40vh); margin: 12px 20px 0; border-radius: 8px; }
+.fix .term { height: min(300px, 40vh); margin: 12px 20px 0; border-radius: 8px; box-shadow: 0 0 0 1px var(--hairline); }
 .sheet.alert { width: min(380px, calc(100% - 48px)); }
 .alert > p { padding: 6px 20px 0; }
 .sheet.picture { width: min(1280px, calc(100% - 48px)); }
@@ -154,8 +155,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; }
 .recent li > .icon { color: var(--soft); }
 .recent li.gone > .icon { color: var(--attention); }
 .recent .what p { color: var(--soft); }
-.error { display: flex; align-items: start; gap: 6px; color: var(--danger); font-weight: 600; }
-.error .icon { margin-top: 1px; }
+p.error { display: flex; align-items: start; gap: 6px; color: var(--danger); font-weight: 600; }
+p.error .icon { margin-top: 1px; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 10px max(24px, calc((100% - 592px) / 2)); background: var(--side); border-top: 1px solid var(--line); }
 .bar > p { min-width: 0; }
 .bar button { flex: none; }

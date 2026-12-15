@@ -48,6 +48,9 @@ function session() {
     if (heard.includes(']7501;?:states=') && step === 0) { step = 1; heard = ''; if (args.includes('--resume')) { say('working'); console.log('Resumed\\r'); } else say('blocked', 'trust'); }
     else if (data.includes('y')) { say('clear', 'trust'); say('working'); console.log('Héllo, building\\r'); phase('build', [['chrome', 'checked'], ['home', 'pending'], ['about', 'pending']]); }
     else if (data.includes('q')) { say('blocked'); }
+    else if (data.includes('!')) { say('error'); }
+    else if (data.includes('%')) { say('idle'); }
+    else if (data.includes('+')) { say('working'); }
     else if (data.includes('d')) { phase('done', [['chrome', 'checked'], ['home', 'checked'], ['about', 'checked']]); fs.writeFileSync(path.join(run, 'report.md'), '# Report'); say('done'); }
   });
 }
@@ -136,6 +139,7 @@ try {
   await app.press('Install');
   await app.until('the plugin fix', `return /Done/.test(document.querySelector('.fix')?.innerText ?? '')`);
   await app.picture(join(pictures, '1-installing.png'));
+  await app.picture(join(pictures, '1-installing-dark.png'), { dark: true });
   check('Install runs the plugin install command', same(calls()[0]?.args, ['plugin', 'install', 'html-to-block-theme', '--marketplace', 'a8cteam51/claude-code-plugins']), calls());
   await app.until('the list to follow', `return /1 thing /.test(document.body.innerText)`);
   check('and the list updates by itself', true);
@@ -295,6 +299,18 @@ try {
   await app.picture(join(pictures, '5-building-small.png'), { width: 860, height: 600 });
   await app.picture(join(pictures, '5-building-wide.png'), { width: 1600, height: 1000 });
   check('with room, the picture sits beside the terminal', await app.js(`const [a, b] = ['.browser', '.terminal'].map((s) => document.querySelector(s).getBoundingClientRect()); return a.left >= b.right - 1 && a.top === b.top`));
+  const width = await app.js(`return document.querySelector('.terminal .term').dataset.cols`);
+  await type('!');
+  await app.until('an error', `return /Claude hit an error/.test(document.querySelector('h1').innerText)`);
+  check('an error says so, with the terminal marked as where to read it and as wide as before', await app.js(`return /What it says is below/.test(document.querySelector('.terminal.error > header').innerText) && document.querySelector('.status.danger button.primary').innerText === 'Go to the terminal' && document.querySelector('.terminal .term').dataset.cols === ${JSON.stringify(width)} && document.querySelector('.terminal > header').offsetWidth === document.querySelector('.terminal').offsetWidth`));
+  await app.picture(join(pictures, '5-error.png'));
+  await app.picture(join(pictures, '5-error-dark.png'), { dark: true });
+  await type('%');
+  await app.until('a pause', `return /Claude has paused/.test(document.querySelector('h1').innerText)`);
+  check('a pause says so, and nothing turns as if it were working', await app.js(`return !document.querySelector('.build .spinner')`));
+  await app.picture(join(pictures, '5-paused.png'));
+  await type('+');
+  await app.until('work again', `return /Building/.test(document.querySelector('h1').innerText)`);
   await type('q');
   await app.until('a question', `return /needs your answer/.test(document.querySelector('h1').innerText)`);
   check('a question in the middle shows too', true);
@@ -313,6 +329,7 @@ try {
   await app.until('the question first', `return /carry on later/.test(document.body.innerText)`);
   await app.press('Stop the build');
   await app.until('the stop', `return /The build has stopped/.test(document.body.innerText)`);
+  check('a page that was being built is not said to be building once the build has stopped', await app.js(`return /home not finished/.test(document.querySelector('.pages').innerText.replace(/\\s+/g, ' '))`));
   await app.picture(join(pictures, '6-stopped.png'));
   await app.picture(join(pictures, '6-stopped-dark.png'), { dark: true });
   await app.press('Back to start');
