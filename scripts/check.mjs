@@ -48,6 +48,9 @@ function session() {
     if (heard.includes(']7501;?:states=') && step === 0) { step = 1; heard = ''; if (args.includes('--resume')) { say('working'); console.log('Resumed\\r'); } else say('blocked', 'trust'); }
     else if (data.includes('y')) { say('clear', 'trust'); say('working'); console.log('Héllo, building\\r'); phase('build', [['chrome', 'checked'], ['home', 'pending'], ['about', 'pending']]); }
     else if (data.includes('q')) { say('blocked'); }
+    else if (data.includes('!')) { say('error'); }
+    else if (data.includes('%')) { say('idle'); }
+    else if (data.includes('+')) { say('working'); }
     else if (data.includes('d')) { phase('done', [['chrome', 'checked'], ['home', 'checked'], ['about', 'checked']]); fs.writeFileSync(path.join(run, 'report.md'), '# Report'); say('done'); }
   });
 }
@@ -127,24 +130,27 @@ const text = 'return document.body.innerText';
 let app = await start();
 try {
   // Set-up
-  await app.until('the checks', `return document.querySelector('.checks li')`);
+  await app.until('the checks', `return document.querySelector('.setup .check')`);
   let said = await app.js(text);
   check('signed out and no plugin are each listed, what is fine is not, and what only Figma needs is not asked for', /2 things to set up first/.test(said) && /not signed in/.test(said) && /Not installed in Claude Code/.test(said) && !/Git\n|Chrome|fig-to-html/.test(said), said);
+  check('the command each button runs is on screen before it is pressed', said.includes('claude auth login') && said.includes('claude plugin install html-to-block-theme --marketplace a8cteam51/claude-code-plugins'), said);
   await app.picture(join(pictures, '1-setup.png'));
+  await app.picture(join(pictures, '1-setup-dark.png'), { dark: true });
   await app.press('Install');
   await app.until('the plugin fix', `return /Done/.test(document.querySelector('.fix')?.innerText ?? '')`);
   await app.picture(join(pictures, '1-installing.png'));
+  await app.picture(join(pictures, '1-installing-dark.png'), { dark: true });
   check('Install runs the plugin install command', same(calls()[0]?.args, ['plugin', 'install', 'html-to-block-theme', '--marketplace', 'a8cteam51/claude-code-plugins']), calls());
   await app.until('the list to follow', `return /1 thing /.test(document.body.innerText)`);
   check('and the list updates by itself', true);
+  await app.press('Close');
   rmSync(at('state/signed-out'));
   await app.press('Check again');
-  await app.until('ready', `return /Ready to build/.test(document.body.innerText)`);
+  await app.until('ready', `return /This Mac is ready/.test(document.body.innerText)`);
   writeFileSync(at('state/old-plugin'), '');
   const old = (await app.js('return await app.checks()')).find((item) => item.id === 'plugin');
   check("a plugin from before it could take the app's browser is refused, with the update", old.state === 'missing' && /0.29.0 is too old/.test(old.detail) && /plugin update/.test(old.fix.command), old);
   rmSync(at('state/old-plugin'));
-  await app.press('Close');
 
   // Folders
   const inspect = (path) => app.js(`return await app.inspectDesign(${JSON.stringify(at('designs', path))})`);
@@ -161,17 +167,26 @@ try {
   check('one page dropped means its folder', (await inspect('Northwind Bakery/about.html')).design?.pages.length === 2);
 
   // A real drop: the browser is handed a file from disk, as Finder would.
-  const dropOn = async (path) => {
-    const box = await app.js(`const r = document.querySelector('.drop').getBoundingClientRect(); return { x: r.x + 50, y: r.y + 50 };`);
+  const dropOn = async (path, where = '.drop') => {
+    const box = await app.js(`const r = document.querySelector(${JSON.stringify(where)}).getBoundingClientRect(); return { x: r.x + 50, y: r.y + 20 };`);
     for (const type of ['dragEnter', 'dragOver', 'drop']) await app.send('Input.dispatchDragEvent', { type, ...box, data: { items: [], files: [path], dragOperationsMask: 1 } });
   };
   await app.picture(join(pictures, '2-start.png'));
+  await app.picture(join(pictures, '2-start-small.png'), { width: 860, height: 600 });
+  const covered = (types) => app.js(`const data = new DataTransfer(); ${types} document.querySelector('.start').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data })); await new Promise((done) => setTimeout(done, 100)); const is = !!document.querySelector('.drop-cover'); document.querySelector('.start').dispatchEvent(new DragEvent('dragleave', { bubbles: true })); return is;`);
+  check('only a dragged file is offered a place to drop, not dragged text', !(await covered(`data.setData('text/plain', 'words');`)) && await covered(`data.items.add(new File([], 'a.fig'));`));
   await dropOn(at('designs/Northwind Bakery'));
   await app.until('the dropped folder', `return /2 pages, 1 stylesheet, 0 images/.test(document.body.innerText)`);
   check('a folder dropped on the window is taken', true);
   check('the new site is named after it', await app.js(`return document.querySelector('#name').value`) === 'Northwind Bakery');
   await app.picture(join(pictures, '3-chosen.png'));
   await app.picture(join(pictures, '3-chosen-dark.png'), { dark: true });
+  await app.picture(join(pictures, '3-chosen-small.png'), { width: 860, height: 600 });
+  // What runs off the side of the window, if anything.
+  const sideways = `return [...document.querySelectorAll('body *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 0.5; }).map((el) => el.className || el.tagName)`;
+  let off = await app.js(sideways);
+  check('at 860 by 600, nothing on the start screen runs off the side', off.length === 0 && await app.js(`return document.querySelector('.scroll').scrollWidth <= document.querySelector('.scroll').clientWidth`), off);
+  check('and Start stays in sight whatever the form scrolls to', await app.js(`const r = document.querySelector('form .primary').getBoundingClientRect(); return r.bottom <= innerHeight && r.top > 0`));
 
   const choose = (selector, value) => app.js(`const el = document.querySelector(${JSON.stringify(selector)}); const proto = el.tagName === 'SELECT' ? HTMLSelectElement : el.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement; Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));`);
   await choose('#site', at('sites/old'));
@@ -259,15 +274,47 @@ try {
   check('a page that asks to stay is left all the same', /Title: h2bt viewport/.test(seen.text), seen);
   await app.until('the picture', `return /Design beside the site: about.html, 390 pixels wide/.test(document.querySelector('.browser')?.innerText ?? '') && document.querySelector('.browser img').naturalWidth === 1200`);
   check('the window shows a picture of it, and says what it is', true);
+  await app.press('Enlarge');
+  await app.until('the larger picture', `return document.querySelector('.sheet.picture[open] img')?.naturalWidth === 1200 && /every 5 seconds/.test(document.querySelector('.sheet.picture').innerText)`);
+  await app.picture(join(pictures, '4-picture-larger.png'));
+  await app.press('Done');
+  check('the picture can be seen larger, and put back', await app.js(`return !document.querySelector('.sheet.picture[open]')`));
 
   const type = async (key) => { await app.js(`document.querySelector('.xterm-helper-textarea').focus()`); await app.send('Input.insertText', { text: key }); };
   await app.picture(join(pictures, '4-needs-answer.png'));
+  await app.picture(join(pictures, '4-needs-answer-dark.png'), { dark: true });
+  await app.picture(join(pictures, '4-needs-answer-small.png'), { width: 860, height: 600 });
+  await sleep(300);
+  const cols = await app.js(`return Number(document.querySelector('.console .term').dataset.cols)`);
+  off = await app.js(sideways);
+  check('at 860 by 600, the terminal has 80 columns or more beside the picture, and nothing runs off the side', cols >= 80 && off.length === 0, { cols, off });
+  const cut = await app.js(`const box = document.querySelector('.console .term').getBoundingClientRect(), rows = document.querySelector('.console .xterm-screen').getBoundingClientRect(); return { width: innerWidth, left: rows.left - box.left, right: rows.right - box.right, bottom: rows.bottom - box.bottom }`);
+  check('no line of the terminal is cut off, and its text starts where its heading does', cut.width === 860 && cut.left === 14 && cut.right <= 0 && cut.bottom <= 0, cut);
+  check('the terminal itself says it is waiting for an answer, and the window is named for it', await app.js(`return /waiting for your answer/.test(document.querySelector('.console.needs-you > header').innerText) && document.title === 'Northwind Bakery: Claude needs your answer'`));
+  await app.press('Answer in the terminal');
+  check('one button puts the keyboard in the terminal', await app.js(`return !!document.activeElement?.closest('.console .term')`));
   await type('y');
   await app.until('the build', `return /Building/.test(document.querySelector('h1').innerText) && document.querySelectorAll('.pages li').length === 3`);
   const pages = await app.js(`return [...document.querySelectorAll('.pages li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim())`);
   check('typing reaches Claude, and the pages come from the blueprint', same(pages, ['Header and footer done', 'home building', 'about']), pages);
   check('accents survive the terminal', (await app.js(`return await app.terminalAttach('build')`)).includes('Héllo'));
   await app.picture(join(pictures, '5-building.png'));
+  await app.picture(join(pictures, '5-building-dark.png'), { dark: true });
+  await app.picture(join(pictures, '5-building-small.png'), { width: 860, height: 600 });
+  await app.picture(join(pictures, '5-building-wide.png'), { width: 1600, height: 1000 });
+  check('with room, the picture sits beside the terminal', await app.js(`const [a, b] = ['.browser', '.console'].map((s) => document.querySelector(s).getBoundingClientRect()); return a.left >= b.right - 1 && a.top === b.top`));
+  const width = await app.js(`return document.querySelector('.console .term').dataset.cols`);
+  await type('!');
+  await app.until('an error', `return /Claude hit an error/.test(document.querySelector('h1').innerText)`);
+  check('an error says so, with the terminal marked as where to read it and as wide as before', await app.js(`return /What it says is below/.test(document.querySelector('.console.error > header').innerText) && document.querySelector('.status.danger button.primary').innerText === 'Go to the terminal' && document.querySelector('.console .term').dataset.cols === ${JSON.stringify(width)} && document.querySelector('.console > header').offsetWidth === document.querySelector('.console').offsetWidth`));
+  await app.picture(join(pictures, '5-error.png'));
+  await app.picture(join(pictures, '5-error-dark.png'), { dark: true });
+  await type('%');
+  await app.until('a pause', `return /Claude has paused/.test(document.querySelector('h1').innerText)`);
+  check('a pause says so, and nothing turns as if it were working', await app.js(`return !document.querySelector('.build .spinner')`));
+  await app.picture(join(pictures, '5-paused.png'));
+  await type('+');
+  await app.until('work again', `return /Building/.test(document.querySelector('h1').innerText)`);
   await type('q');
   await app.until('a question', `return /needs your answer/.test(document.querySelector('h1').innerText)`);
   check('a question in the middle shows too', true);
@@ -284,11 +331,13 @@ try {
   // Stop, then carry on. Claude Code keeps a conversation once there has been one.
   await app.press('Stop');
   await app.until('the question first', `return /carry on later/.test(document.body.innerText)`);
-  await app.press('Stop');
+  await app.press('Stop the build');
   await app.until('the stop', `return /The build has stopped/.test(document.body.innerText)`);
+  check('a page that was being built is not said to be building once the build has stopped', await app.js(`return /home not finished/.test(document.querySelector('.pages').innerText.replace(/\\s+/g, ' '))`));
   await app.picture(join(pictures, '6-stopped.png'));
+  await app.picture(join(pictures, '6-stopped-dark.png'), { dark: true });
   await app.press('Back to start');
-  await app.until('the list', `return /Recent builds/.test(document.body.innerText) && /Building pages/.test(document.body.innerText)`);
+  await app.until('the list', `return /Recent runs/.test(document.body.innerText) && /Stopped while building the pages/.test(document.body.innerText)`);
   check('leaving a build closes its browser', await chrome.ask('ping').then(() => false, () => true));
   check('a stopped build is listed with how far it got', true);
   await app.press('Carry on');
@@ -299,6 +348,7 @@ try {
   await app.until('the end', `return /The theme is finished/.test(document.body.innerText) && /Open report/.test(document.body.innerText)`);
   check('the end shows, with the report', true);
   await app.picture(join(pictures, '6-finished.png'));
+  await app.picture(join(pictures, '6-finished-dark.png'), { dark: true });
   await app.close();
 
   // With a conversation kept, after a restart
@@ -314,11 +364,11 @@ try {
   await dropOn(at('designs/Juniper.fig'));
   await app.until('the dropped file', `return /Juniper/.test(document.querySelector('.design')?.innerText ?? '')`);
   check('a .fig dropped on the HTML run turns it into a Figma one', await route() === 'fig-to-theme');
-  await app.until('the checks', `return /things? to set up|Ready to build/.test(document.body.innerText)`);
+  await app.until('the checks', `return /things? to set up|This Mac is ready/.test(document.body.innerText)`);
   said = await app.js(text);
   check('which needs its own plugin as well', /1 thing to set up first/.test(said) && /fig-to-html plugin/.test(said) && await app.js(`return document.querySelector('form .primary').disabled`), said);
   await app.press('Install');
-  await app.until('ready for Figma', `return /Ready to build/.test(document.body.innerText)`);
+  await app.until('ready for Figma', `return /This Mac is ready/.test(document.body.innerText)`);
   check('Install installs that one', same(calls().at(-1).args.slice(0, 3), ['plugin', 'install', 'fig-to-html']), calls().at(-1));
   await app.press('Close');
   check('it asks what to convert, and the site and the decisions a theme needs', await app.js(`return !!document.querySelector('#frames') && !!document.querySelector('#site') && document.querySelectorAll('.question').length === 3`));
@@ -330,8 +380,9 @@ try {
   await app.until('the change', `return document.querySelector('.drop')`);
   check('the HTML run lets go of a Figma file', true);
   await app.js(`document.querySelector('.routes input[value=fig-to-html]').click()`);
-  await dropOn(at('designs/Juniper.fig'));
+  await dropOn(at('designs/Juniper.fig'), '.recent');
   await app.until('the output again', `return /Juniper HTML/.test(document.querySelector('form')?.innerText ?? '')`);
+  check('a design dropped anywhere on the window is taken, not only on the well', true);
   await app.picture(join(pictures, '8-figma-to-html.png'));
   await choose('#frames', 'Homepage, both widths');
   const studioCalls = calls().filter((call) => call.command === 'studio').length;
@@ -359,21 +410,27 @@ try {
   await type('d');
   await app.until('the end', `return /The pages are finished/.test(document.body.innerText)`);
   check('the end shows, with the pages to open and no site', await app.js(`return /Open pages/.test(document.body.innerText) && !/Open site|Open editor|Open report/.test(document.body.innerText)`));
-  await app.press('Close'); await app.until('the question', `return /Close Claude/.test(document.body.innerText)`); await app.press('Close');
+  await app.press('Close'); await app.until('the question', `return /Close Claude/.test(document.body.innerText)`); await app.press('Close Claude');
   await app.press('Back to start');
-  await app.until('the list', `return /Finished \\(Figma to HTML\\)/.test(document.querySelector('.recent')?.innerText ?? '')`);
+  await app.until('the list', `return /Figma to HTML\\. Finished/.test(document.querySelector('.recent')?.innerText ?? '')`);
   check('it is listed as what it was', true);
   await app.js(`document.querySelector('.design button')?.click()`);
   await sleep(200);
   await app.picture(join(pictures, '11-recent.png'));
+  await app.picture(join(pictures, '11-recent-dark.png'), { dark: true });
   rmSync(at('state/html-to-block-theme'));
+  await app.press('This Mac is ready');
   await app.press('Check again');
   await app.until('the missing plugin', `return /1 thing to set up/.test(document.body.innerText)`);
+  said = await app.js(`return document.querySelector('.mac-sheet').innerText`);
+  check('This Mac lists everything the run needs, what is ready and what is optional too, with the command a button runs', ['Needed', 'claude plugin install html-to-block-theme', 'Optional', 'Kosh', 'Ready', 'Claude Code', 'Check again'].every((part) => said.includes(part)), said);
+  await app.picture(join(pictures, '12-this-mac.png'));
   const open = await app.js(`return Object.fromEntries([...document.querySelectorAll('.recent li')].map((li) => [li.querySelector('strong').innerText, !li.querySelector('button:last-child').disabled]))`);
   check('a run can be opened when what it needs itself is there, whichever run is chosen', same(open, { Juniper: true, 'Northwind Bakery': false }), open);
+  await app.press('Done');
   writeFileSync(at('state/html-to-block-theme'), '');
   await app.press('Check again');
-  await app.until('ready again', `return /Ready to build/.test(document.body.innerText)`);
+  await app.until('ready again', `return /This Mac is ready/.test(document.body.innerText)`);
 
   // All the way to a theme, with Kosh, on a site that an earlier build finished.
   writeFileSync(at('state/kosh'), '');
@@ -393,7 +450,11 @@ try {
   await app.until('the theme', `return document.querySelectorAll('.stages > li.done').length === 6 && document.querySelector('.stages .now .stage').innerText === 'Build the pages'`);
   check('then come the stages of the theme', true);
   await app.picture(join(pictures, '10-both.png'));
-  await app.press('Stop'); await app.until('the question', `return /carry on later/.test(document.body.innerText)`); await app.press('Stop');
+  await app.picture(join(pictures, '10-both-small.png'), { width: 860, height: 600 });
+  await app.press('Stop'); await app.until('the question', `return /carry on later/.test(document.body.innerText)`);
+  await app.js('await app.stopBuild()');
+  await app.until('the stop', `return /The build has stopped/.test(document.querySelector('h1').innerText)`); await sleep(200);
+  check('the question goes away when the run ends without an answer', await app.js(`return !document.querySelector('dialog[open]')`));
   await app.press('Back to start');
   rmSync(at('state/kosh'));
 

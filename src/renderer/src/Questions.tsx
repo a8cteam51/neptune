@@ -28,23 +28,25 @@ export function Questions({ questions, answers, disabled, onAnswer }: { question
     const id = `q-${key}`;
     if (!known) {
       return (
-        <div className="question" key={key}>
+        <div className="row question" key={key}>
           <label htmlFor={id}>{title}</label>
-          <input id={id} value={value} disabled={disabled} aria-describedby={`${id}-hint`} onChange={(event) => onAnswer(key, event.target.value)} />
-          <p className="hint" id={`${id}-hint`}>{description}</p>
+          <input id={id} value={value} disabled={disabled} aria-describedby={description ? `${id}-hint` : undefined} onChange={(event) => onAnswer(key, event.target.value)} />
+          {description && <p className="hint" id={`${id}-hint`}>{description}</p>}
         </div>
       );
     }
     const choices = known.choices(usual);
     const listed = choices.some((choice) => choice.value === value);
     return (
-      <div className="question" key={key}>
+      <div className="row question" key={key}>
         <label htmlFor={id}>{known.label}</label>
-        <select id={id} value={listed ? value : OTHER} disabled={disabled} aria-describedby={`${id}-hint`} onChange={(event) => onAnswer(key, event.target.value === OTHER ? '' : event.target.value)}>
-          {choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-          <option value={OTHER}>{known.other}</option>
-        </select>
-        {!listed && <input id={`${id}-other`} aria-label={`${known.label}: ${known.placeholder}`} placeholder={known.placeholder} value={value} disabled={disabled} autoFocus={value === ''} spellCheck={false} onChange={(event) => onAnswer(key, event.target.value.trim())} />}
+        <div className="control">
+          <select id={id} value={listed ? value : OTHER} disabled={disabled} aria-describedby={`${id}-hint`} onChange={(event) => onAnswer(key, event.target.value === OTHER ? '' : event.target.value)}>
+            {choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+            <option value={OTHER}>{known.other}</option>
+          </select>
+          {!listed && <input id={`${id}-other`} aria-label={`${known.label}: ${known.placeholder}`} placeholder={known.placeholder} value={value} disabled={disabled} autoFocus={value === ''} spellCheck={false} onChange={(event) => onAnswer(key, event.target.value.trim())} />}
+        </div>
         <p className="hint" id={`${id}-hint`}>{known.hint(value, usual)}</p>
       </div>
     );

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerSaveBlocker, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerSaveBlocker, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -310,7 +310,9 @@ function showWindow(): void {
 
 function createWindow(): void {
   window = new BrowserWindow({
-    width: 1240, height: 880, minWidth: 860, minHeight: 600, show: false, titleBarStyle: 'hiddenInset', backgroundColor: '#f4f3f0',
+    // The window's buttons sit in the middle of the window's 52-pixel toolbar, and what shows before the page has drawn is its background.
+    width: 1240, height: 880, minWidth: 860, minHeight: 600, show: false, titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 19 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#f5f5f7',
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), backgroundThrottling: false },
   });
   window.once('ready-to-show', () => { if (!HIDDEN) window?.show(); });

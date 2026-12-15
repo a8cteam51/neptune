@@ -4,12 +4,15 @@ import { Terminal } from '@xterm/xterm';
 import { useEffect, useRef } from 'react';
 import type { TerminalName } from '@shared/types';
 
+/** Puts the keyboard in the build's terminal, where Claude asks its questions. */
+export const focusTerminal = () => document.querySelector<HTMLElement>('.console .xterm-helper-textarea')?.focus();
+
 export function TerminalView({ name, label }: { name: TerminalName; label: string }) {
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const terminal = new Terminal({
-      fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: 12.5, lineHeight: 1.2, scrollback: 10000, macOptionIsMeta: true,
+      fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: 12, lineHeight: 1.2, scrollback: 10000, macOptionIsMeta: true,
       theme: { background: '#17181a', foreground: '#e6e4df', cursor: '#e6e4df', selectionBackground: '#4a5568' },
     });
     const fit = new FitAddon();
@@ -38,7 +41,8 @@ export function TerminalView({ name, label }: { name: TerminalName; label: strin
       terminal.focus();
     });
 
-    const resized = terminal.onResize(({ cols, rows }) => void window.app.terminalResize(name, cols, rows));
+    // Its width in columns is on the page for the checks: Claude Code needs about 80.
+    const resized = terminal.onResize(({ cols, rows }) => { if (box.current) box.current.dataset.cols = String(cols); void window.app.terminalResize(name, cols, rows); });
     const observer = new ResizeObserver(() => { if (box.current?.offsetWidth) fit.fit(); });
     observer.observe(box.current!);
     return () => { gone = true; observer.disconnect(); off(); typed.dispose(); resized.dispose(); terminal.dispose(); };
