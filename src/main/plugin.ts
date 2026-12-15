@@ -34,7 +34,8 @@ export async function sessionModel(): Promise<{ model: string; effort: string }>
 
 /**
  * The decisions a person can make before a build: the plugin's own settings, those that its html-to-block-theme skill reads.
- * (github_org, say, is for the skill that starts from a Figma file.) A plugin from before it had settings gives none.
+ * (github_org, say, is for the skill that starts from a Figma file.) `browser` is an app's to set and not the person's.
+ * A plugin from before it had settings gives none.
  */
 export async function questions(): Promise<Question[]> {
   const path = (await plugins()).find((item) => item.id === PLUGIN)?.installPath;
@@ -49,7 +50,7 @@ export async function questions(): Promise<Question[]> {
   }
   const own = parseJson((await run('claude', ['plugin', 'configure', PLUGIN, '--json'])).stdout) as { inputs?: Record<string, unknown> } | null;
   return Object.entries(settings)
-    .filter(([key, setting]) => setting.type === 'string' && skill.includes(`\${user_config.${key}}`))
+    .filter(([key, setting]) => key !== 'browser' && setting.type === 'string' && skill.includes(`\${user_config.${key}}`))
     .map(([key, setting]) => {
       const usual = String(setting.default ?? '');
       return { key, title: setting.title ?? key, description: setting.description ?? '', usual, value: String(own?.inputs?.[key] || usual) };

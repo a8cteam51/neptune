@@ -58,7 +58,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
 
   const ready = checks !== null && !checks.some((check) => check.state === 'missing' || check.state === 'confirm');
   const chosen = sites.find((item) => item.path === site);
-  const canStart = ready && design && !starting && !fix?.running && (chosen ? !chosen.tooOld : siteName.trim() !== '') && Object.values(answers).every((answer) => answer !== '');
+  const canStart = ready && design && !starting && !fix?.running && (chosen ? !chosen.tooOld : siteName.trim() !== '') && questions.every(({ key, usual }) => answers[key] !== '' || usual === '');
   const start = () => begin(chosen ? 'Starting the site…' : 'Making the site…', () =>
     window.app.startBuild({ designDir: design!.dir, site: chosen ? { path: chosen.path } : { create: siteName.trim() }, notes, answers, auto }));
 

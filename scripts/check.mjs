@@ -72,8 +72,9 @@ for (const name of ['claude', 'studio', 'git']) chmodSync(at('bin', name), 0o755
 put(at('plugin/.claude-plugin/plugin.json'), JSON.stringify({ userConfig: {
   github_org: { type: 'string', title: 'Organisation', default: 'a8cteam51' }, blocks_repo: { type: 'string', title: 'Blocks repository', default: 'a8cteam51/blocks' },
   forms_plugin: { type: 'string', title: 'Forms plugin', default: 'jetpack' }, later: { type: 'string', title: 'A later setting', description: 'In its own words.', default: 'as usual' },
+  browser: { type: 'string', title: 'Browser skill (leave empty)', default: '' },
 } }));
-put(at('plugin/skills/html-to-block-theme/SKILL.md'), 'Blocks ${user_config.blocks_repo}, forms ${user_config.forms_plugin}, later ${user_config.later}.');
+put(at('plugin/skills/html-to-block-theme/SKILL.md'), 'Blocks ${user_config.blocks_repo}, forms ${user_config.forms_plugin}, later ${user_config.later}, browser [${user_config.browser}].');
 put(at('plugin/agents/blueprint-analyzer.md'), '---\nname: blueprint-analyzer\nmodel: model-from-plugin\neffort: medium\n---\nmodel: not-this\n');
 put(at('plugin/agents/section-builder.md'), '---\nname: section-builder\nmodel: other\neffort: high\n---\n');
 
@@ -150,7 +151,7 @@ try {
 
   // The plugin's decisions
   const labels = await app.js(`return [...document.querySelectorAll('.question label')].map((label) => label.innerText)`);
-  check('the settings this skill reads are asked, a new one in its own words, and the Figma one is not', same(labels, ['When the design needs a block WordPress lacks', 'Forms', 'A later setting']), labels);
+  check('the settings this skill reads are asked, a new one in its own words, and the Figma and browser ones are not', same(labels, ['When the design needs a block WordPress lacks', 'Forms', 'A later setting']), labels);
   await choose('#q-forms_plugin', 'other');
   await app.until('the empty answer', `return document.querySelector('#q-forms_plugin-other')`);
   check('an answer left empty holds the start back', await app.js(`return document.querySelector('form .primary').disabled`));
