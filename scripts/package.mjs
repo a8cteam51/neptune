@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const KEEP = /^\/(package\.json|out(\/.*)?|node_modules|node_modules\/node-pty(\/(package\.json|LICENSE|lib(\/.*)?|prebuilds(\/darwin-.*)?))?)$/;
+const KEEP = /^\/(package\.json|out(\/.*)?|plugin(\/.*)?|node_modules|node_modules\/node-pty(\/(package\.json|LICENSE|lib(\/.*)?|prebuilds(\/darwin-.*)?))?)$/;
 
 for (const arch of process.argv[2] ? [process.argv[2]] : ['arm64', 'x64']) {
   const [folder] = await packager({

@@ -56,7 +56,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
     try { await work(); } catch (problem) { setError(reason(problem)); setStarting(null); void look(); }
   };
 
-  const ready = checks !== null && !checks.some((check) => check.state === 'missing' || check.state === 'confirm');
+  const ready = checks !== null && !checks.some((check) => check.state === 'missing');
   const chosen = sites.find((item) => item.path === site);
   const canStart = ready && design && !starting && !fix?.running && (chosen ? !chosen.tooOld : siteName.trim() !== '') && questions.every(({ key, usual }) => answers[key] !== '' || usual === '');
   const start = () => begin(chosen ? 'Starting the site…' : 'Making the site…', () =>
@@ -99,7 +99,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
             <label className="tick"><input type="checkbox" checked={auto} disabled={!!starting} onChange={(event) => setAuto(event.target.checked)} /><span>Let Claude work without asking about routine steps<small>Uses Claude Code's auto mode. Without it, the build waits for you at each command.</small></span></label>
             <div className="row">
               <button className="primary" type="submit" disabled={!canStart}>{starting ?? 'Start the build'}</button>
-              <span className="quiet">{ready ? 'This can take a few hours. Keep Chrome open and the Mac plugged in.' : 'Finish setting up this Mac first.'}</span>
+              <span className="quiet">{ready ? 'This can take a few hours. Keep the Mac plugged in.' : 'Finish setting up this Mac first.'}</span>
             </div>
           </form>
         )}
@@ -120,7 +120,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
           </section>
         )}
       </main>
-      <Checks checks={checks} fix={fix} onAgain={() => { setChecks(null); void look(); }} onConfirm={(done) => void window.app.confirmExtension(done).then(look)} />
+      <Checks checks={checks} fix={fix} onAgain={() => { setChecks(null); void look(); }} />
     </div>
   );
 }

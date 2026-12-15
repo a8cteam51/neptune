@@ -1,0 +1,6 @@
+{
+  "name": "neptune",
+  "version": "0.1.0",
+  "description": "What Claude needs to know inside the Neptune app. The app loads it for its own sessions.",
+  "author": { "name": "Automattic Special Projects" }
+}

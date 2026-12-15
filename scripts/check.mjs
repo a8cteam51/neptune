@@ -1,6 +1,7 @@
 // The whole app, hidden, against stand-ins for the claude and studio commands: no real site, session or plugin is touched.
 //   npm run check            (pictures go to .userdata/check/)
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, sleep } from './driver.mjs';
@@ -24,7 +25,7 @@ put(at('bin/claude'), `${common}
 const line = args.join(' ');
 if (line === '--version') console.log((has('old-claude') ? '2.0.1' : '2.1.400') + ' (Claude Code)');
 else if (line === 'auth status') console.log(JSON.stringify({ loggedIn: !has('signed-out'), authMethod: has('api-key') ? 'api_key' : 'claude.ai', subscriptionType: 'max' }));
-else if (line === 'plugin list --json') console.log(JSON.stringify(has('plugin') ? [{ id: 'html-to-block-theme@a8cteam51-claude-code-plugins', version: '99.0.0', enabled: true, installPath: ${JSON.stringify(at('plugin'))} }] : []));
+else if (line === 'plugin list --json') console.log(JSON.stringify(has('plugin') ? [{ id: 'html-to-block-theme@a8cteam51-claude-code-plugins', version: has('old-plugin') ? '0.29.0' : '99.0.0', enabled: true, installPath: ${JSON.stringify(at('plugin'))} }] : []));
 else if (line.startsWith('plugin configure')) console.log(JSON.stringify({ inputs: { github_org: '', blocks_repo: '', forms_plugin: has('own-forms') ? 'wpforms-lite' : '' } }));
 else if (line.startsWith('plugin install')) { log(); console.log('Installing', args[2]); fs.writeFileSync(path.join(S, 'plugin'), ''); }
 else if (line.startsWith('mcp get')) process.exit(0);
@@ -94,6 +95,28 @@ put(at('sites/stopped/wp-includes/version.php'), "<?php $wp_version = '7.2.1';")
 writeFileSync(at('state/sites.json'), JSON.stringify([{ name: 'Old One', path: at('sites/old'), url: 'http://localhost:8001', running: true }, { name: 'Stopped One', path: at('sites/stopped'), url: 'http://localhost:8002', running: false }]));
 writeFileSync(at('state/signed-out'), '');
 
+// The site the stand-in Studio makes: it signs in as Studio does, and frames a page from another origin as the harness does.
+const visits = [];
+const site8999 = createServer((request, response) => {
+  visits.push(request.url);
+  const { pathname } = new URL(request.url, 'http://localhost:8999');
+  if (pathname === '/studio-auto-login') return response.writeHead(302, { 'set-cookie': 'signed=in; path=/; HttpOnly', location: '/wp-admin/' }).end();
+  const pages = {
+    '/wp-admin/': /signed=in/.test(request.headers.cookie ?? '') ? '<title>Dashboard</title><h1>Signed in</h1>' : '<title>Log In</title>',
+    '/_h2bt/viewport.html': '<title>h2bt viewport</title><body style="margin:0;font:40px sans-serif;background:#dfe8f5"><p>The design</p><iframe name="other" src="http://127.0.0.1:8999/menu/"></iframe>',
+    '/menu/': `<title>Menu</title><meta name="viewport" content="width=device-width"><button id="open" style="position:absolute;left:20px;top:20px;width:80px;height:40px" onclick="this.textContent=matchMedia('(hover: none)').matches?'touched':'clicked';console.log('opened')">Menu</button><script>window.onbeforeunload=()=>'stay'</script>`,
+  };
+  response.writeHead(pages[pathname] ? 200 : 404, { 'content-type': 'text/html' }).end(pages[pathname] ?? '<title>Not found</title>');
+}).listen(8999);
+/** Calls the browser's tools as Claude does: from the file its command names. */
+const browserOf = (args) => {
+  const file = args[args.indexOf('--mcp-config') + 1];
+  const { url, headers } = JSON.parse(readFileSync(file, 'utf8')).mcpServers.neptune;
+  const ask = async (method, params, sent = headers) => fetch(url, { method: 'POST', headers: { ...sent, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  const use = async (name, given = {}) => { const { result } = await (await ask('tools/call', { name, arguments: given })).json(); return { error: !!result.isError, text: result.content.findLast((part) => part.type === 'text')?.text ?? '', image: result.content.find((part) => part.type === 'image')?.data }; };
+  return { file, url, ask, use };
+};
+
 let passed = 0, failed = 0;
 const check = (name, ok, got) => { if (ok) passed++; else failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || got === undefined ? '' : `\n      ${JSON.stringify(got)}`}`); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -105,19 +128,20 @@ try {
   // Set-up
   await app.until('the checks', `return document.querySelector('.checks li')`);
   let said = await app.js(text);
-  check('signed out, no plugin and an unconfirmed extension are each listed, and what is fine is not', /3 things to set up first/.test(said) && /not signed in/.test(said) && /Not installed in Claude Code/.test(said) && !/Google Chrome\n/.test(said), said);
+  check('signed out and no plugin are each listed, what is fine is not, and Chrome is not asked for', /2 things to set up first/.test(said) && /not signed in/.test(said) && /Not installed in Claude Code/.test(said) && !/Git\n|Chrome/.test(said), said);
   await app.picture(join(pictures, '1-setup.png'));
   await app.press('Install');
   await app.until('the plugin fix', `return /Done/.test(document.querySelector('.fix')?.innerText ?? '')`);
   check('Install runs the plugin install command', same(calls()[0]?.args, ['plugin', 'install', 'html-to-block-theme', '--marketplace', 'a8cteam51/claude-code-plugins']), calls());
-  await app.until('the list to follow', `return /2 things/.test(document.body.innerText)`);
+  await app.until('the list to follow', `return /1 thing /.test(document.body.innerText)`);
   check('and the list updates by itself', true);
   rmSync(at('state/signed-out'));
-  await app.press("I've done this");
+  await app.press('Check again');
   await app.until('ready', `return /Ready to build/.test(document.body.innerText)`);
-  writeFileSync(at('state/api-key'), '');
-  check('an API key sign-in is refused, with the reason', /needs a Claude plan/.test((await app.js('return await app.checks()')).find((item) => item.id === 'signin').detail));
-  rmSync(at('state/api-key'));
+  writeFileSync(at('state/old-plugin'), '');
+  const old = (await app.js('return await app.checks()')).find((item) => item.id === 'plugin');
+  check("a plugin from before it could take the app's browser is refused, with the update", old.state === 'missing' && /0.29.0 is too old/.test(old.detail) && /plugin update/.test(old.fix.command), old);
+  rmSync(at('state/old-plugin'));
   await app.press('Close');
 
   // Folders
@@ -180,12 +204,50 @@ try {
   const session = calls().at(-1);
   const site = at('sites/northwind-bakery');
   const flag = (name) => session.args[session.args.indexOf(name) + 1];
-  check('Claude starts in the new site, on the model and effort the plugin names, with Chrome and auto mode', session.cwd === site && flag('--model') === 'model-from-plugin' && flag('--effort') === 'high' && session.args.includes('--chrome') && flag('--permission-mode') === 'auto', session);
-  check('it may read the design folder, and is given no other folder to work in', same(JSON.parse(flag('--settings')).permissions, { allow: [`Read(/${at('designs/Northwind Bakery')}/**)`] }) && !session.args.includes('--add-dir'), session.args);
+  check('Claude starts in the new site, on the model and effort the plugin names, with auto mode and without Chrome', session.cwd === site && flag('--model') === 'model-from-plugin' && flag('--effort') === 'high' && session.args.includes('--no-chrome') && !session.args.includes('--chrome') && flag('--permission-mode') === 'auto', session);
+  check('it may read the design folder, and is given no other folder to work in', same(JSON.parse(flag('--settings')).permissions, { allow: [`Read(/${at('designs/Northwind Bakery')}/**)`, 'mcp__neptune', 'Skill(neptune:browser)'] }) && !session.args.includes('--add-dir'), session.args);
   const given = JSON.parse(flag('--settings')).pluginConfigs;
-  check('the answers are given to the plugin for this session', same(given, { 'html-to-block-theme@a8cteam51-claude-code-plugins': { options: { blocks_repo: 'jane-doe/blocks', forms_plugin: 'gravityforms', later: 'as usual' } } }), given);
+  check('the answers are given to the plugin for this session', same(given, { 'html-to-block-theme@a8cteam51-claude-code-plugins': { options: { blocks_repo: 'jane-doe/blocks', forms_plugin: 'gravityforms', later: 'as usual', browser: 'neptune:browser' } } }), given);
   check('its first message runs the skill, with the design, the site and the notes as typed', session.args[0].startsWith('/html-to-block-theme:html-to-block-theme ') && session.args[0].includes(at('designs/Northwind Bakery')) && session.args[0].includes(site) && session.args[0].endsWith('\n\nThe "Order" button goes\nto the shop; $HOME stays as it is.'), session.args[0]);
   check('nothing of a Claude session around the app reaches it', same(session.nested, []) && /UTF-8/i.test(session.lang), session);
+
+  // Claude's browser
+  const chrome = browserOf(session.args);
+  const skill = join(flag('--plugin-dir'), 'skills/browser/SKILL.md');
+  check('the skill the setting names is in the plugin the app loads', existsSync(skill) && /^name: browser$/m.test(readFileSync(skill, 'utf8')) && JSON.parse(readFileSync(join(flag('--plugin-dir'), '.claude-plugin/plugin.json'), 'utf8')).name === 'neptune');
+  check('only this person can read the way in, and nobody gets in without it', (statSync(chrome.file).mode & 0o777) === 0o600 && (await chrome.ask('tools/list', {}, {})).status === 401 && !session.args.join(' ').includes(chrome.url));
+  const { result: hello } = await (await chrome.ask('initialize', { protocolVersion: '2025-06-18' })).json();
+  const { result: { tools } } = await (await chrome.ask('tools/list')).json();
+  const named = [...readFileSync(skill, 'utf8').matchAll(/mcp__neptune__(\w+)/g)].map((match) => match[1]);
+  check('the skill names each tool there is, and no other', hello.protocolVersion === '2025-06-18' && same([...new Set(named)].sort(), tools.map((tool) => tool.name).sort()), [named, tools.map((tool) => tool.name)]);
+  let seen = await chrome.use('status');
+  check('it is signed in to the site before Claude starts', visits[0]?.startsWith('/studio-auto-login') && /Title: Dashboard/.test(seen.text) && /1600×1000/.test(seen.text), [visits, seen.text]);
+  const outside = await Promise.all(['https://example.com/', 'file:///etc/hosts', 'localhost.example.com'].map((url) => chrome.use('navigate', { url })));
+  check('it opens nothing but pages on this Mac', outside.every((item) => item.error && /only pages served on this Mac/.test(item.text)), outside);
+  seen = await chrome.use('navigate', { url: 'localhost:8999/_h2bt/viewport.html?a=about.html&b=http://localhost:8999/about/&w=390' });
+  check('a page loads, with its status', /HTTP status: 200/.test(seen.text), seen);
+  seen = await chrome.use('evaluate', { expression: 'await Promise.resolve(document.title + " " + document.visibilityState + " " + document.hasFocus() + " " + matchMedia("(prefers-color-scheme: light)").matches)' });
+  check('a script can wait, and the page is visible, focused and light', seen.text === 'h2bt viewport visible true true', seen);
+  check('a script can run in a frame from another origin', (await chrome.use('evaluate', { expression: 'document.title', frame: 'other' })).text === 'Menu');
+  seen = await chrome.use('screenshot', { file: join(site, 'shot.png') });
+  check('a screenshot comes back, and can be saved in the site', /^1600×1000 px/.test(seen.text) && seen.image?.length > 1000 && existsSync(join(site, 'shot.png')), seen.text);
+  seen = [await chrome.use('screenshot', { file: at('outside.png') }), await chrome.use('screenshot', { file: join(site, '../outside.png') }), await chrome.use('screenshot', { file: join(site, 'run.php') })];
+  check('but nowhere else, and as nothing else', seen.every((item) => item.error) && !existsSync(at('outside.png')) && !existsSync(at('sites/outside.png')) && !existsSync(join(site, 'run.php')), seen);
+  await chrome.use('emulate', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true, touch: true });
+  await chrome.use('navigate', { url: 'http://localhost:8999/menu/' });
+  await chrome.use('pointer', { action: 'tap', x: 40, y: 40 });
+  seen = await chrome.use('evaluate', { expression: 'innerWidth + " " + document.querySelector("#open").textContent' });
+  check('a phone is a phone: its width, and a real tap', seen.text === '390 touched', seen);
+  seen = await chrome.use('key', { key: 'Tab' });
+  check('a key press moves focus, ring and all', /button#open|focus-visible/.test(seen.text), seen);
+  check('what the page logs can be read', /\[log\] opened/.test((await chrome.use('console')).text));
+  seen = await chrome.use('pointer', { action: 'jump', x: '1', y: 2 });
+  check('a wrong input is refused, in words', seen.error && /must be/.test(seen.text), seen);
+  await chrome.use('emulate');
+  seen = await chrome.use('navigate', { url: 'http://localhost:8999/_h2bt/viewport.html?a=about.html&b=http://localhost:8999/about/&w=390' });
+  check('a page that asks to stay is left all the same', /Title: h2bt viewport/.test(seen.text), seen);
+  await app.until('the picture', `return /Design beside the site: about.html, 390 pixels wide/.test(document.querySelector('.browser')?.innerText ?? '') && document.querySelector('.browser img').naturalWidth === 1200`);
+  check('the window shows a picture of it, and says what it is', true);
 
   const type = async (key) => { await app.js(`document.querySelector('.xterm-helper-textarea').focus()`); await app.send('Input.insertText', { text: key }); };
   await app.picture(join(pictures, '4-needs-answer.png'));
@@ -199,9 +261,14 @@ try {
   await app.until('a question', `return /needs your answer/.test(document.querySelector('h1').innerText)`);
   check('a question in the middle shows too', true);
 
-  await app.js(`location.reload()`).catch(() => {});
+  await app.press('Hide');
+  check('the picture can be put away', await app.js(`return !document.querySelector('.browser img') && /Show/.test(document.querySelector('.browser').innerText)`));
+  await app.js(`window.before = true`);
+  await app.send('Page.reload');
+  await app.until('the reload', `return !window.before && document.querySelector('.build')`);
   await app.until('the window again', `return document.querySelector('.xterm-rows')?.innerText.includes('building')`);
-  check('a reloaded window finds the build and its terminal again', true);
+  await app.until('the picture again', `return document.querySelector('.browser img')`, 3000);
+  check('a reloaded window finds the build, its terminal and the picture again', true);
 
   // Stop, then carry on. Claude Code keeps a conversation once there has been one.
   await app.press('Stop');
@@ -210,6 +277,7 @@ try {
   await app.until('the stop', `return /The build has stopped/.test(document.body.innerText)`);
   await app.press('Back to start');
   await app.until('the list', `return /Recent builds/.test(document.body.innerText) && /Building pages/.test(document.body.innerText)`);
+  check('leaving a build closes its browser', await chrome.ask('ping').then(() => false, () => true));
   check('a stopped build is listed with how far it got', true);
   await app.press('Carry on');
   await app.until('a fresh start', `return /needs your answer/.test(document.body.innerText)`);
@@ -246,6 +314,7 @@ try {
   await app.picture(join(pictures, 'failed.png')).catch(() => {});
 } finally {
   await app.close();
+  site8999.close();
   await sleep(500);
   rmSync(dir, { recursive: true, force: true });
 }

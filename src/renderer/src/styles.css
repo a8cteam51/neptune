@@ -79,8 +79,14 @@ textarea { resize: vertical; }
 .term { background: #17181a; padding: 10px 4px 10px 12px; overflow: hidden; }
 .term .xterm { height: 100%; }
 .build { height: 100%; display: grid; grid-template-columns: 288px minmax(0, 1fr); }
-.build > main { background: #17181a; padding-top: 38px; min-height: 0; }
-.build > main .term { height: 100%; }
+.build > main { background: #17181a; padding-top: 38px; min-height: 0; display: flex; flex-direction: column; }
+.build > main .term { flex: 1; min-height: 0; }
+.browser { flex: 0 1 auto; max-height: 56%; display: flex; flex-direction: column; background: var(--paper); border-bottom: 1px solid var(--line); }
+.build > main:has(.browser) { background: var(--paper); border-left: 1px solid var(--line); }
+.browser header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 4px 14px; }
+.browser header p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser header span { color: var(--soft); margin-left: 6px; }
+.browser img { display: block; min-height: 0; width: 100%; object-fit: contain; object-position: top; }
 .build aside { display: flex; flex-direction: column; gap: 22px; padding: 56px 22px 22px; overflow: auto; }
 .build h1 { font-size: 20px; }
 .build h1.good { color: var(--good); }

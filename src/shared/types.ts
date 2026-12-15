@@ -1,10 +1,10 @@
 /** What the window and the main process say to each other. */
 
 export interface Check {
-  id: 'claude' | 'signin' | 'plugin' | 'studio' | 'studio-mcp' | 'python' | 'git' | 'node' | 'chrome' | 'chrome-extension' | 'kosh';
+  id: 'claude' | 'signin' | 'plugin' | 'studio' | 'studio-mcp' | 'python' | 'git' | 'node' | 'kosh';
   label: string;
-  /** `missing` stops a build. `old` and `optional` do not. `confirm` is something only the person can see. */
-  state: 'ok' | 'missing' | 'old' | 'optional' | 'confirm';
+  /** `missing` stops a build. `old` and `optional` do not. */
+  state: 'ok' | 'missing' | 'old' | 'optional';
   detail: string;
   /** A command the app can run for the person, shown before it runs. */
   fix?: { label: string; command: string };
@@ -90,6 +90,13 @@ export interface BuildState {
   progress: Progress;
 }
 
+/** What Claude's browser shows: a JPEG in base64, taken every few seconds when it has changed. */
+export interface BrowserPicture {
+  image: string;
+  url: string;
+  title: string;
+}
+
 export interface RecentBuild extends Build {
   phase: Progress['phase'];
   /** False when the site's folder is gone. */
@@ -106,7 +113,6 @@ export type TerminalName = 'build' | 'fix';
 
 export interface Api {
   checks(): Promise<Check[]>;
-  confirmExtension(done: boolean): Promise<void>;
   runFix(id: Check['id']): Promise<void>;
   closeFix(): Promise<void>;
   pickDesign(): Promise<DesignResult | null>;
@@ -119,7 +125,7 @@ export interface Api {
   resumeBuild(id: string): Promise<void>;
   stopBuild(): Promise<void>;
   leaveBuild(): Promise<void>;
-  current(): Promise<{ build: BuildState | null; fix: FixState | null }>;
+  current(): Promise<{ build: BuildState | null; fix: FixState | null; picture: BrowserPicture | null }>;
   open(what: 'site' | 'editor' | 'report' | 'folder'): Promise<void>;
   openLink(url: string): Promise<void>;
   terminalAttach(name: TerminalName): Promise<string>;
@@ -128,11 +134,12 @@ export interface Api {
   pathForFile(file: File): string;
   on(event: 'build', handler: (state: BuildState | null) => void): () => void;
   on(event: 'fix', handler: (state: FixState | null) => void): () => void;
+  on(event: 'picture', handler: (picture: BrowserPicture | null) => void): () => void;
   on(event: 'terminal', handler: (chunk: { name: TerminalName; data: string }) => void): () => void;
 }
 
 export const METHODS = [
-  'checks', 'confirmExtension', 'runFix', 'closeFix', 'pickDesign', 'inspectDesign', 'sites', 'questions', 'recent', 'forget',
+  'checks', 'runFix', 'closeFix', 'pickDesign', 'inspectDesign', 'sites', 'questions', 'recent', 'forget',
   'startBuild', 'resumeBuild', 'stopBuild', 'leaveBuild', 'current', 'open', 'openLink',
   'terminalAttach', 'terminalInput', 'terminalResize',
 ] as const;

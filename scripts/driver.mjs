@@ -38,7 +38,7 @@ export async function launch({ port, env = {}, binary = join(ROOT, 'node_modules
     throw new Error(`Timed out waiting for ${what}. The window says:\n${await js('return document.body.innerText')}\n${output}`);
   };
   const press = (label) => until(`the button "${label}"`, `const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled); b?.click(); return !!b;`);
-  const picture = async (file, { width = 1180, height = 780, dark = false } = {}) => {
+  const picture = async (file, { width = 1240, height = 880, dark = false } = {}) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
     await sleep(400);

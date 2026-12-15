@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { BuildState, FixState } from '@shared/types';
+import type { BrowserPicture, BuildState, FixState } from '@shared/types';
 import { BuildScreen } from './BuildScreen';
 import { StartScreen } from './StartScreen';
 
@@ -9,10 +9,11 @@ export const reason = (error: unknown) => String(error instanceof Error ? error.
 export function App() {
   const [build, setBuild] = useState<BuildState | null | undefined>(undefined);
   const [fix, setFix] = useState<FixState | null>(null);
+  const [picture, setPicture] = useState<BrowserPicture | null>(null);
 
   useEffect(() => {
-    const stop = [window.app.on('build', setBuild), window.app.on('fix', setFix)];
-    void window.app.current().then((now) => { setBuild(now.build); setFix(now.fix); });
+    const stop = [window.app.on('build', setBuild), window.app.on('fix', setFix), window.app.on('picture', setPicture)];
+    void window.app.current().then((now) => { setBuild(now.build); setFix(now.fix); setPicture(now.picture); });
     // A folder dropped outside the drop area must not replace the page.
     const ignore = (event: DragEvent) => event.preventDefault();
     window.addEventListener('dragover', ignore);
@@ -21,5 +22,5 @@ export function App() {
   }, []);
 
   if (build === undefined) return null;
-  return build ? <BuildScreen state={build} /> : <StartScreen fix={fix} />;
+  return build ? <BuildScreen state={build} picture={picture} /> : <StartScreen fix={fix} />;
 }
