@@ -26,7 +26,6 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
   const [recent, setRecent] = useState<RecentBuild[]>([]);
   const [design, setDesign] = useState<Design | null>(null);
   const [frames, setFrames] = useState('');
-  const [exports, setExports] = useState('');
   const [output, setOutput] = useState<Output | null>(null);
   const [site, setSite] = useState(NEW);
   const [siteName, setSiteName] = useState('');
@@ -60,7 +59,6 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
     if ((kind === 'figma') !== fromFigma(route)) setRoute(kind === 'figma' ? 'fig-to-theme' : 'html-to-theme');
     setDesign(result.design);
     setSiteName(name);
-    setExports('');
     setOutput(null);
     if (kind === 'figma') void window.app.output(dir).then(setOutput);
   };
@@ -99,7 +97,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
   const start = () => begin(!theme ? 'Starting…' : chosen ? 'Starting the site…' : 'Making the site…', () => window.app.startBuild({
     route, designDir: design!.dir, notes, auto, answers: theme ? answers : {},
     site: !theme ? { output: output!.dir } : chosen ? { path: chosen.path } : { create: siteName.trim() },
-    ...(figma ? { figma: { frames, exports } } : {}),
+    ...(figma ? { figma: { frames } } : {}),
   }));
   const { drop: dropWords, does } = ROUTES.find((item) => item.route === route)!;
 
@@ -150,15 +148,6 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
                     <label htmlFor="frames">What to convert</label>
                     <input id="frames" value={frames} disabled={!!starting} placeholder="Everything marked ready" aria-describedby="frames-hint" onChange={(event) => setFrames(event.target.value)} />
                     <p className="hint" id="frames-hint">Name pages or frames as they are in Figma. In its first few minutes Claude shows what it found and may ask you to choose, so stay until it has.</p>
-                  </div>
-                  <div className="row" role="group" aria-labelledby="exports">
-                    <span className="label" id="exports">PNG exports <span className="soft">(optional)</span></span>
-                    <div className="control picked">
-                      <span className="path">{exports || 'None'}</span>
-                      {exports && <button type="button" className="plain" disabled={!!starting} onClick={() => setExports('')}>Remove</button>}
-                      <button type="button" disabled={!!starting} onClick={() => void window.app.pickFolder('Choose the folder of PNG exports').then((path) => { if (path) setExports(path); })}>Choose…</button>
-                    </div>
-                    <p className="hint">Frames exported from Figma at 1x. Claude checks its pages against them. Without them, it draws each frame from the file.</p>
                   </div>
                   {!theme && output && (
                     <div className="row" role="group" aria-labelledby="output">

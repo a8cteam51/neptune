@@ -35,7 +35,7 @@ From a Figma file:
 ## Use it
 
 1. Drop a design on the window: a folder of HTML files, a handoff package (`views.md` beside a `source/` folder), or a `.fig` file (in Figma: File → Save local copy). Neptune picks the run that fits, and you can change it at the top.
-2. For a Figma file, say which pages or frames to convert. In the first few minutes Claude shows what it found and may ask you to choose, so stay until it has. Give it 1:1 PNG exports of the frames if you have them.
+2. For a Figma file, say which pages or frames to convert. In the first few minutes Claude shows what it found and may ask you to choose, so stay until it has.
 3. Choose a Studio site, or have a new one made. Figma to HTML needs none: it puts its pages in a folder beside the file, or where you say.
 4. For a theme, answer the questions the plugin leaves to you:
    - **Blocks:** which repository to reuse blocks from when the design needs one WordPress lacks, or none.

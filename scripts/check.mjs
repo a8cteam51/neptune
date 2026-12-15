@@ -404,7 +404,7 @@ try {
   await app.until('ready for Figma', `return /This Mac is ready/.test(document.body.innerText)`);
   check('Install installs that one', same(calls().at(-1).args.slice(0, 3), ['plugin', 'install', 'fig-to-html']), calls().at(-1));
   await app.press('Close');
-  check('it asks what to convert, and the site and the decisions a theme needs', await app.js(`return !!document.querySelector('#frames') && !!document.querySelector('#site') && document.querySelectorAll('.question').length === 3`));
+  check('it asks what to convert, and the site and the decisions a theme needs', await app.js(`return !!document.querySelector('#frames') && !/PNG/.test(document.querySelector('form').innerText) && !!document.querySelector('#site') && document.querySelectorAll('.question').length === 3`));
   await app.picture(join(pictures, '7-figma-to-theme.png'), { height: 1150 });
   await app.js(`document.querySelector('.routes input[value=fig-to-html]').click()`);
   await app.until('the output', `return /Juniper HTML/.test(document.querySelector('form').innerText)`);
@@ -429,7 +429,7 @@ try {
   const convert = calls().at(-1);
   const settings = (call) => JSON.parse(call.args[call.args.indexOf('--settings') + 1]);
   check('it works in the folder for the pages, with no site made and no theme settings', convert.cwd === out && calls().filter((call) => call.command === 'studio').length === studioCalls && !settings(convert).pluginConfigs && same(settings(convert).permissions.allow, ['mcp__neptune', 'Skill(neptune:browser)']), convert);
-  check("its first message answers the plugin's questions", convert.args[0].startsWith('/fig-to-html:fig-to-html ') && [at('designs/Juniper.fig'), 'Homepage, both widths', `--out "${out}"`, 'an earlier run', 'neptune:browser'].every((part) => convert.args[0].includes(part)), convert.args[0]);
+  check("its first message answers the plugin's questions", convert.args[0].startsWith('/fig-to-html:fig-to-html ') && [at('designs/Juniper.fig'), 'Homepage, both widths', `--out "${out}"`, 'an earlier run', 'PNG exports: none', 'neptune:browser'].every((part) => convert.args[0].includes(part)), convert.args[0]);
   check("an earlier run's pages are not this run's progress", await app.js(`return document.querySelectorAll('.stages .done, .stages .now').length === 0 && document.querySelectorAll('.stages > li').length === 3`));
   seen = [await browserOf(convert.args).use('status'), await browserOf(convert.args).use('screenshot', { file: join(out, 'shot.png') })];
   check('its browser opens with no site to sign in to, and saves pictures in that folder', /URL: about:blank/.test(seen[0].text) && !seen[1].error, seen.map((item) => item.text));
@@ -468,12 +468,12 @@ try {
   // All the way to a theme, with Kosh, on a site that an earlier build finished.
   writeFileSync(at('state/kosh'), '');
   put(at('sites/old/.h2bt/run.json'), JSON.stringify({ phase: 'done', kosh: { installed: false } })); utimesSync(at('sites/old/.h2bt/run.json'), 1e9, 1e9);
-  await app.js(`await app.startBuild({ route: 'fig-to-theme', designDir: ${JSON.stringify(at('designs/Juniper.fig'))}, site: { path: ${JSON.stringify(at('sites/old'))} }, figma: { frames: '', exports: ${JSON.stringify(at('designs/none'))} }, notes: 'The menu is sticky.', answers: {}, auto: true })`);
+  await app.js(`await app.startBuild({ route: 'fig-to-theme', designDir: ${JSON.stringify(at('designs/Juniper.fig'))}, site: { path: ${JSON.stringify(at('sites/old'))} }, figma: { frames: '' }, notes: 'The menu is sticky.', answers: {}, auto: true })`);
   await app.until('the build', `return document.querySelector('.build')`);
   await app.until('the question', `return /needs your answer/.test(document.querySelector('h1').innerText)`);
   const both = calls().at(-1);
-  check("one session runs both, through the app's own skill", both.cwd === at('sites/old') && both.args[0].startsWith('/neptune:figma-to-theme ') && [`--out "${at('sites/old/design')}"`, at('designs/none'), 'hand-off page', 'The menu is sticky.'].every((part) => both.args[0].includes(part)) && existsSync(join(both.args[both.args.indexOf('--plugin-dir') + 1], 'skills/figma-to-theme/SKILL.md')), both.args[0]);
-  check('with the theme settings, and leave to read the exports', settings(both).pluginConfigs['html-to-block-theme@a8cteam51-claude-code-plugins'].options.browser === 'neptune:browser' && settings(both).permissions.allow.includes(`Read(/${at('designs/none')}/**)`), settings(both));
+  check("one session runs both, through the app's own skill", both.cwd === at('sites/old') && both.args[0].startsWith('/neptune:figma-to-theme ') && [`--out "${at('sites/old/design')}"`, 'hand-off page', 'The menu is sticky.'].every((part) => both.args[0].includes(part)) && existsSync(join(both.args[both.args.indexOf('--plugin-dir') + 1], 'skills/figma-to-theme/SKILL.md')), both.args[0]);
+  check('with the theme settings, and no folder of the design to read, since the plugin reads the file by script', settings(both).pluginConfigs['html-to-block-theme@a8cteam51-claude-code-plugins'].options.browser === 'neptune:browser' && !settings(both).permissions.allow.some((rule) => rule.startsWith('Read(')), settings(both));
   check("an earlier build on the site is not taken for this one's", await app.js(`return document.querySelectorAll('.stages .done, .stages .now').length === 0 && !/finished/.test(document.body.innerText)`));
   const design = (file, words = '') => put(at('sites/old/design', file), words);
   design('handoff/source/home.html'); design('handoff/annotations.md'); await pass('Test the pages');

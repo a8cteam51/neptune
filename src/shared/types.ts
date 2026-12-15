@@ -61,8 +61,6 @@ export type Answers = Record<string, string>;
 export interface FigmaAnswers {
   /** The pages or frames to convert, as the person names them. Empty for everything on the file's hand-off page. */
   frames: string;
-  /** A folder of 1:1 PNG exports, or empty. */
-  exports: string;
 }
 
 /** Where the pages of a Figma file go when no site is made from them. */

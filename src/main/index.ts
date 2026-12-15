@@ -115,7 +115,7 @@ async function launch(record: Build, args: string[]): Promise<void> {
   const env = await shellEnv();
   const own = await openBrowser(record);
   // A folder Claude reads from. A .fig is read by the plugin's own script.
-  const folders = [record.designDir, record.figma?.exports ?? ''].filter((path) => path && !/\.fig$/i.test(path));
+  const folders = [record.designDir].filter((path) => !/\.fig$/i.test(path));
   // The design is read where it is. A rule to read it is enough, and less than --add-dir, which asks about the folder at every
   // start, does not report that it is asking, and lets Claude write there.
   // The answers stand in for the plugin's settings in this session only: the person's own settings are not written to.
@@ -165,7 +165,7 @@ const figmaMessage = (record: Build) => {
       : `/fig-to-html:fig-to-html Convert the Figma file "${record.designDir}" to HTML.`,
     [
       `- What to convert: ${record.figma?.frames.trim() || "everything on the file's hand-off page. Show me the list first."}`,
-      `- 1:1 PNG exports: ${record.figma?.exports ? `in "${record.figma.exports}"` : 'none. Draw the pictures from the file.'}`,
+      '- 1:1 PNG exports: none. Draw the pictures from the file.',
       `- Where the package goes: --out "${out}"${pagesOf(record).length ? ', which holds a package from an earlier run. Add to it.' : '. There is no earlier package.'}`,
       `- What was said outside the file: ${record.notes.trim() || 'nothing.'}`,
     ].join('\n'),
