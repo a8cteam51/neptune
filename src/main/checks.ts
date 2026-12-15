@@ -83,7 +83,7 @@ async function plugin({ id, name, floor }: typeof THEME_PLUGIN | typeof FIGMA_PL
   return { ...base, state: 'ok', detail: found.version };
 }
 
-/** fig-to-html draws each frame's picture with one of these, out of sight. Claude does not browse with it. */
+/** fig-to-html draws each frame's picture with one of these, out of sight. It looks only where this does. Claude does not browse with it. */
 async function chrome(): Promise<Check> {
   const base = { id: 'chrome', label: 'Chrome, Edge, Brave or Chromium' } as const;
   const apps = ['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave Browser'];

@@ -78,8 +78,9 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
     try { await work(); } catch (problem) { setError(reason(problem)); setStarting(null); void look(); }
   };
 
-  const needed = checks && checks.filter((check) => !check.routes || check.routes.includes(route));
-  const ready = needed !== null && !needed.some((check) => check.state === 'missing');
+  const neededFor = (which: Route) => (checks ?? []).filter((check) => !check.routes || check.routes.includes(which));
+  const readyFor = (which: Route) => checks !== null && !neededFor(which).some((check) => check.state === 'missing');
+  const ready = readyFor(route);
   const chosen = sites.find((item) => item.path === site);
   const canStart = ready && design && !starting && !fix?.running
     && (theme ? (chosen ? !chosen.tooOld : siteName.trim() !== '') && questions.every(({ key, usual }) => answers[key] !== '' || usual === '') : output !== null);
@@ -171,14 +172,14 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
                 <li key={item.id}>
                   <div><strong>{item.siteName}</strong><p>{item.exists ? PHASES[item.phase] : makesTheme(item.route) ? 'The site is gone' : 'The folder is gone'} ({ROUTES.find(({ route }) => route === item.route)!.label})</p></div>
                   <button className="text" disabled={!!starting} onClick={() => void window.app.forget(item.id).then(window.app.recent).then(setRecent)}>Remove from list</button>
-                  {item.exists && <button disabled={!ready || !!starting} onClick={() => void begin('Opening…', () => window.app.resumeBuild(item.id))}>{item.phase === 'done' ? 'Open' : 'Carry on'}</button>}
+                  {item.exists && <button disabled={!readyFor(item.route) || !!starting} onClick={() => void begin('Opening…', () => window.app.resumeBuild(item.id))}>{item.phase === 'done' ? 'Open' : 'Carry on'}</button>}
                 </li>
               ))}
             </ul>
           </section>
         )}
       </main>
-      <Checks checks={needed} fix={fix} onAgain={() => { setChecks(null); void look(); }} />
+      <Checks checks={checks && neededFor(route)} fix={fix} onAgain={() => { setChecks(null); void look(); }} />
     </div>
   );
 }

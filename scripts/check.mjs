@@ -366,6 +366,14 @@ try {
   await app.js(`document.querySelector('.design button')?.click()`);
   await sleep(200);
   await app.picture(join(pictures, '11-recent.png'));
+  rmSync(at('state/html-to-block-theme'));
+  await app.press('Check again');
+  await app.until('the missing plugin', `return /1 thing to set up/.test(document.body.innerText)`);
+  const open = await app.js(`return Object.fromEntries([...document.querySelectorAll('.recent li')].map((li) => [li.querySelector('strong').innerText, !li.querySelector('button:last-child').disabled]))`);
+  check('a run can be opened when what it needs itself is there, whichever run is chosen', same(open, { Juniper: true, 'Northwind Bakery': false }), open);
+  writeFileSync(at('state/html-to-block-theme'), '');
+  await app.press('Check again');
+  await app.until('ready again', `return /Ready to build/.test(document.body.innerText)`);
 
   // All the way to a theme, with Kosh, on a site that an earlier build finished.
   writeFileSync(at('state/kosh'), '');
