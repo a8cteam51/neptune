@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import type { TerminalName } from '@shared/types';
 
 /** Puts the keyboard in the build's terminal, where Claude asks its questions. */
-export const focusTerminal = () => document.querySelector<HTMLElement>('.terminal .xterm-helper-textarea')?.focus();
+export const focusTerminal = () => document.querySelector<HTMLElement>('.console .xterm-helper-textarea')?.focus();
 
 export function TerminalView({ name, label }: { name: TerminalName; label: string }) {
   const box = useRef<HTMLDivElement>(null);

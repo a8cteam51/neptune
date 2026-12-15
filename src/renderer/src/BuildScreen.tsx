@@ -165,7 +165,7 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
             )}
           </section>
         )}
-        <section className={`pane terminal ${activity}`} aria-labelledby="terminal-title">
+        <section className={`pane console ${activity}`} aria-labelledby="terminal-title">
           <header>
             <h2 id="terminal-title">Claude Code</h2>
             {activity === 'needs-you' && <p className="callout"><Icon name="ask" />Claude is waiting for your answer. Type it below.</p>}

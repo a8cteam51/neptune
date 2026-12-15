@@ -53,12 +53,12 @@ export function SetupNeeded({ checks, fix, onAgain }: { checks: Check[]; fix: Fi
 
 /** The toolbar's word on this Mac, which opens everything. */
 export function MacButton({ checks, onOpen }: { checks: Check[] | null; onOpen(): void }) {
-  if (!checks) return <button type="button" className="mac" disabled><span className="spinner" aria-hidden="true" />Checking this Mac…</button>;
+  if (!checks) return <button type="button" className="this-mac" disabled><span className="spinner" aria-hidden="true" />Checking this Mac…</button>;
   const blocking = missing(checks).length;
   const updates = checks.filter((check) => check.state === 'old').length;
   const [icon, words, tone]: [IconName, string, string] = blocking ? ['alert', `${count(blocking, 'thing')} to set up`, 'attention']
     : updates ? ['update', `${count(updates, 'update')} for this Mac`, 'accent'] : ['done', 'This Mac is ready', 'good'];
-  return <button type="button" className={`mac ${tone}`} aria-haspopup="dialog" aria-label={blocking || updates ? `This Mac: ${words}` : undefined} onClick={onOpen}><Icon name={icon} />{words}</button>;
+  return <button type="button" className={`this-mac ${tone}`} aria-haspopup="dialog" aria-label={blocking || updates ? `This Mac: ${words}` : undefined} onClick={onOpen}><Icon name={icon} />{words}</button>;
 }
 
 /** Everything the chosen run needs or can use, ready or not. */
