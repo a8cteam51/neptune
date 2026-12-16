@@ -132,8 +132,10 @@ export class Browser {
     session.on('will-download', (event, item) => { event.preventDefault(); this.log(`[download refused] ${item.getURL()}`); });
     // A live site is only read: a form or a script on it must not place an order or write to somebody. Kept off when there is none.
     session.webRequest.onBeforeRequest(live ? ({ method, url }, answer) => {
-      const cancel = !/^(GET|HEAD|OPTIONS)$/i.test(method) && !isLoopback(url);
-      if (cancel) this.log(`[${method} refused] ${url}`);
+      // A web socket opens as a GET and then sends what it likes.
+      const socket = /^wss?:/i.test(url);
+      const cancel = (socket || !/^(GET|HEAD|OPTIONS)$/i.test(method)) && !isLoopback(url.replace(/^ws/i, 'http'));
+      if (cancel) this.log(`[${socket ? 'web socket' : method} refused] ${url}`);
       answer({ cancel });
     } : null);
     // A page's "Leave site?" prompt is skipped: the page unloads and nothing is saved.

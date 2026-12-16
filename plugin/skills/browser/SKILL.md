@@ -41,7 +41,7 @@ Use no other browser for the build: not Claude in Chrome, Chrome DevTools, Playw
 Only when the first message names a live site to rebuild:
 
 - The site's own pages open here, so that a mirrored page can be compared with the live one, as the live site guide asks: one after the other, at the same width, because there is one page. Only its exact host opens: `www.example.com` is not `example.com`. What a page loads from other hosts still loads.
-- Look, and change nothing. A request other than GET, HEAD or OPTIONS to any address off this Mac is refused, and the console says so. A link can act as well, such as one that adds to a cart: do not press it, on the live page or on its copy.
+- Look, and change nothing. A request other than GET, HEAD or OPTIONS to any address off this Mac is refused, and so is a web socket, and the console says so. A link can act as well, such as one that adds to a cart: do not press it, on the live page or on its copy.
 - Each load counts as a visit in the site's statistics. Open a live page once, and do everything else on the mirror.
 
 ## Steps written for Claude in Chrome

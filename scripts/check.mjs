@@ -131,7 +131,8 @@ const liveSite = createServer((request, response) => {
   if (request.url === '/broken') return response.writeHead(500, { 'content-type': 'text/html' }).end('No');
   if (request.url === '/menu.pdf') return response.writeHead(200, { 'content-type': 'application/pdf' }).end('%PDF');
   response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Northwind, live</title><h1>Northwind</h1>');
-}).listen(LIVE.port);
+}).on('upgrade', (request, socket) => { asked.push(`SOCKET ${request.url}`); socket.destroy(); }).listen(LIVE.port);
+site8999.on('upgrade', (request, socket) => { visits.push(`SOCKET ${request.url}`); socket.destroy(); });
 
 let passed = 0, failed = 0;
 const check = (name, ok, got) => { if (ok) passed++; else failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || got === undefined ? '' : `\n      ${JSON.stringify(got)}`}`); };
@@ -543,8 +544,8 @@ try {
   seen = [await reader.use('navigate', { url: 'www.northwind.test' }), await reader.use('navigate', { url: 'http://localhost:8999/menu/' }), await reader.use('navigate', { url: 'http://northwind.test/' }), await reader.use('navigate', { url: 'http://www.northwind.test.example.com/' })];
   check("its browser opens the live site's own pages and this Mac's, and no others", /Title: Northwind, live/.test(seen[0].text) && !seen[1].error && seen[2].error && seen[3].error && /and those of www.northwind.test/.test(seen[3].text), seen.map((item) => item.text));
   await reader.use('navigate', { url: 'http://www.northwind.test/' });
-  seen = await reader.use('evaluate', { expression: `const sent = []; for (const method of ['GET', 'POST', 'DELETE']) sent.push(await fetch('/order', { method }).then((r) => r.status, () => 'refused')); navigator.sendBeacon('/order'); await new Promise((done) => setTimeout(done, 300)); sent.join(' ')` });
-  check('and it sends them nothing', seen.text === '200 refused refused' && !asked.some((line) => /^(POST|DELETE)/.test(line)), [seen.text, asked]);
+  seen = await reader.use('evaluate', { expression: `const sent = []; for (const method of ['GET', 'POST', 'DELETE']) sent.push(await fetch('/order', { method }).then((r) => r.status, () => 'refused')); navigator.sendBeacon('/order'); for (const to of ['ws://www.northwind.test/chat', 'ws://localhost:8999/own']) new WebSocket(to); await new Promise((done) => setTimeout(done, 300)); sent.join(' ')` });
+  check('and it sends them nothing', seen.text === '200 refused refused' && !asked.some((line) => /^(POST|DELETE|SOCKET)/.test(line)) && visits.includes('SOCKET /own'), [seen.text, asked, visits]);
   await type('y');
   await app.until('the build', `return document.querySelector('.stages .now')`);
   const stage = (phase) => put(at('sites/northwind-test/.h2bt/run.json'), JSON.stringify({ phase, source: 'live-site' }));
