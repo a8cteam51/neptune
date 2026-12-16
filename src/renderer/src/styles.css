@@ -146,6 +146,9 @@ input:disabled, select:disabled, textarea:disabled { opacity: .55; }
 .drop p { max-width: 46ch; color: var(--soft); text-wrap: balance; }
 .drop button { margin: 10px 0 2px; }
 .drop .soft { font-size: 12px; }
+.drop.typed { border: 1px solid var(--hairline); background: var(--panel); }
+.address { display: flex; align-items: center; gap: 8px; width: min(400px, 100%); margin: 10px 0 2px; }
+.drop .address button { flex: none; margin: 0; }
 .design { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 14px 14px 14px 16px; background: var(--panel); border: 1px solid var(--hairline); border-radius: 10px; }
 .design > .icon { color: var(--accent); }
 .design strong { font-size: 15px; }

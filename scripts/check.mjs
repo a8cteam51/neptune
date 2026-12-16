@@ -121,10 +121,23 @@ const browserOf = (args) => {
   return { file, url, ask, use };
 };
 
+// The live site, under a name that is not this Mac's. Only http answers, and its first page sends you to www.
+const LIVE = { port: 8998, host: 'www.northwind.test' };
+const asked = [];
+const liveSite = createServer((request, response) => {
+  asked.push(`${request.method} ${request.headers.host}${request.url}`);
+  if (request.headers.host !== LIVE.host) return response.writeHead(301, { location: `http://${LIVE.host}${request.url}` }).end();
+  if (request.url === '/private') return response.writeHead(403, { 'content-type': 'text/html' }).end('No');
+  if (request.url === '/broken') return response.writeHead(500, { 'content-type': 'text/html' }).end('No');
+  if (request.url === '/menu.pdf') return response.writeHead(200, { 'content-type': 'application/pdf' }).end('%PDF');
+  response.writeHead(200, { 'content-type': 'text/html' }).end('<title>Northwind, live</title><h1>Northwind</h1>');
+}).on('upgrade', (request, socket) => { asked.push(`SOCKET ${request.url}`); socket.destroy(); }).listen(LIVE.port);
+site8999.on('upgrade', (request, socket) => { visits.push(`SOCKET ${request.url}`); socket.destroy(); });
+
 let passed = 0, failed = 0;
 const check = (name, ok, got) => { if (ok) passed++; else failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || got === undefined ? '' : `\n      ${JSON.stringify(got)}`}`); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const start = () => launch({ port: 9377, env: { NEPTUNE_DATA: at('data'), NEPTUNE_PATH: at('bin'), NEPTUNE_SITES: at('sites'), CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'outer' } });
+const start = () => launch({ port: 9377, args: [join(import.meta.dirname, '..'), `--host-resolver-rules=MAP *.northwind.test 127.0.0.1:${LIVE.port}, MAP northwind.test 127.0.0.1:${LIVE.port}, MAP missing.test ~NOTFOUND`], env: { NEPTUNE_DATA: at('data'), NEPTUNE_PATH: at('bin'), NEPTUNE_SITES: at('sites'), CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'outer' } });
 const text = 'return document.body.innerText';
 
 let app = await start();
@@ -491,6 +504,72 @@ try {
   await app.press('Back to start');
   rmSync(at('state/kosh'));
 
+  // From a live site
+  await app.js(`document.querySelector('.routes input[value=url-to-theme]').click()`);
+  await app.until('the address', `return document.querySelector('#address')`);
+  check('an empty address cannot be sent', await app.js(`return document.querySelector('.address button').disabled`));
+  await app.picture(join(pictures, '13-url.png'));
+  await app.picture(join(pictures, '13-url-dark.png'), { dark: true });
+  await app.picture(join(pictures, '13-url-small.png'), { width: 860, height: 600 });
+  off = await app.js(sideways);
+  const bar = await app.js(`const [a, b] = ['.routes', '.this-mac'].map((s) => document.querySelector(s).getBoundingClientRect()); return { left: a.left, right: a.right, next: b.left }`);
+  check('at 860 by 600 the four runs fit between the window buttons and This Mac', off.length === 0 && bar.left >= 84 && bar.right <= bar.next, { off, bar });
+  await app.send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 880, deviceScaleFactor: 0, mobile: false });
+  const address = (typed) => app.js(`return await app.inspectAddress(${JSON.stringify(typed)})`);
+  const refused = [];
+  for (const typed of ['bakery', 'ftp://northwind.test', 'missing.test', 'www.northwind.test/private', 'www.northwind.test/broken', 'www.northwind.test/menu.pdf']) refused.push((await address(typed)).error);
+  check('what is no site, does not answer, needs a sign-in, fails or is a file is refused, each in its own words', [/such as example.com/, /such as example.com/, /missing.test did not answer/, /without signing in/, /error \(500\)/, /a file and not a web page/].every((words, i) => words.test(refused[i] ?? '')), refused);
+  const private_ = await address('http://jane:secret@www.northwind.test/?key=1#top');
+  check('a password, a query and a place on the page are left out of the address', private_.design?.dir === 'http://www.northwind.test/', private_);
+  await choose('#address', 'www.northwind.test/private');
+  await app.press('Continue');
+  await app.until('the refusal', `return /without signing in/.test(document.querySelector('.error')?.innerText ?? '')`);
+  await app.picture(join(pictures, '13-url-refused.png'));
+  await choose('#address', 'northwind.test');
+  await app.js(`document.querySelector('#address').focus()`);
+  for (const type of ['keyDown', 'keyUp']) await app.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await app.until('the site', `return /http:\\/\\/www.northwind.test\\//.test(document.querySelector('.design')?.innerText ?? '')`);
+  check('Enter sends it, with no http typed, and where it leads is what is rebuilt', await app.js(`return document.querySelector('#name').value === 'northwind.test' && !document.querySelector('.error')`));
+  check('it asks for the pages, the fonts and the faults, and what any theme needs', await app.js(`return ['#pages', '#fonts', '#faults', '#site'].every((id) => document.querySelector(id)) && document.querySelectorAll('.question').length === 3 && !document.querySelector('#frames')`));
+  await app.picture(join(pictures, '14-url-chosen.png'), { height: 1250 });
+  await app.picture(join(pictures, '14-url-chosen-dark.png'), { height: 1250, dark: true });
+  await choose('#q-blocks_repo', 'none');
+  await app.press('Start the build');
+  await app.until('the trust question', `return /Claude needs your answer/.test(document.body.innerText)`);
+  const liveRun = calls().at(-1);
+  const says = (call, parts) => parts.every((part) => call.args[0].includes(part));
+  check('its first message runs the skill on the address, and answers what the guide for live sites asks', liveRun.args[0].startsWith('/html-to-block-theme:html-to-block-theme Rebuild the live site at "http://www.northwind.test/" ') && liveRun.cwd === at('sites/northwind-test') && says(liveRun, ['Views in scope: not chosen yet', 'Production beyond its public pages: not', 'Licensed fonts: do not', 'Script-driven behaviour:', 'Defects of the original: fix', 'new and empty']), liveRun);
+  check('no folder to read is named for it', !settings(liveRun).permissions.allow.some((rule) => rule.startsWith('Read(')), settings(liveRun));
+  const reader = browserOf(liveRun.args);
+  seen = [await reader.use('navigate', { url: 'www.northwind.test' }), await reader.use('navigate', { url: 'http://localhost:8999/menu/' }), await reader.use('navigate', { url: 'http://northwind.test/' }), await reader.use('navigate', { url: 'http://www.northwind.test.example.com/' })];
+  check("its browser opens the live site's own pages and this Mac's, and no others", /Title: Northwind, live/.test(seen[0].text) && !seen[1].error && seen[2].error && seen[3].error && /and those of www.northwind.test/.test(seen[3].text), seen.map((item) => item.text));
+  await reader.use('navigate', { url: 'http://www.northwind.test/' });
+  seen = await reader.use('evaluate', { expression: `const sent = []; for (const method of ['GET', 'POST', 'DELETE']) sent.push(await fetch('/order', { method }).then((r) => r.status, () => 'refused')); navigator.sendBeacon('/order'); for (const to of ['ws://www.northwind.test/chat', 'ws://localhost:8999/own']) new WebSocket(to); await new Promise((done) => setTimeout(done, 300)); sent.join(' ')` });
+  check('and it sends them nothing', seen.text === '200 refused refused' && !asked.some((line) => /^(POST|DELETE|SOCKET)/.test(line)) && visits.includes('SOCKET /own'), [seen.text, asked, visits]);
+  await type('y');
+  await app.until('the build', `return document.querySelector('.stages .now')`);
+  const stage = (phase) => put(at('sites/northwind-test/.h2bt/run.json'), JSON.stringify({ phase, source: 'live-site' }));
+  stage('blueprint'); await pass("Copy the site's pages");
+  await app.picture(join(pictures, '15-copying.png'));
+  put(at('sites/northwind-test/.h2bt/analysis/groups.json'), '{}'); await pass('Plan the theme');
+  check('copying the site is a stage of its own, before the plan', await app.js(`return document.querySelectorAll('.stages > li.done').length === 1`));
+  await app.js('await app.stopBuild()');
+  await app.until('the stop', `return /The build has stopped/.test(document.querySelector('h1').innerText)`);
+  await app.press('Back to start');
+  await app.until('the list', `return /URL to theme\\. Stopped while planning/.test(document.querySelector('.recent')?.innerText ?? '')`);
+  await app.press('Carry on');
+  await app.until('the question', `return /needs your answer/.test(document.querySelector('h1')?.innerText ?? '')`);
+  check('carried on, it starts with the same answers', calls().at(-1).args[0] === liveRun.args[0], calls().at(-1).args[0]);
+  await app.js('await app.stopBuild()');
+  await app.until('the stop', `return /The build has stopped/.test(document.querySelector('h1').innerText)`);
+  await app.js(`await app.startBuild({ route: 'url-to-theme', designDir: 'http://www.northwind.test/', site: { path: ${JSON.stringify(at('sites/stopped'))} }, live: { pages: 'home, about', fonts: 'copy', faults: 'copy' }, notes: 'The shop stays.', answers: {}, auto: true })`);
+  await app.until('the question', `return /needs your answer/.test(document.querySelector('h1').innerText)`);
+  check("the person's answers and notes are given as they chose them", says(calls().at(-1), ['Views in scope: home, about\n', 'Licensed fonts: copy', 'exactly as it is', 'one I already had']) && calls().at(-1).args[0].endsWith('\n\nThe shop stays.'), calls().at(-1).args[0]);
+  await app.js('await app.stopBuild()');
+  await app.until('the stop', `return /The build has stopped/.test(document.querySelector('h1').innerText)`);
+  writeFileSync(at('state/sites.json'), JSON.stringify(JSON.parse(readFileSync(at('state/sites.json'), 'utf8')).map((item) => (item.path === at('sites/stopped') ? { ...item, running: false } : item))));
+  await app.press('Back to start');
+
   // An existing site that is stopped
   await app.js(`await app.startBuild({ route: 'html-to-theme', designDir: ${JSON.stringify(at('designs/nested/export'))}, site: { path: ${JSON.stringify(at('sites/stopped'))} }, notes: '', answers: {}, auto: false })`);
   await app.until('the build', `return document.querySelector('.build')`);
@@ -509,6 +588,7 @@ try {
 } finally {
   await app.close();
   site8999.close();
+  liveSite.close();
   await sleep(500);
   rmSync(dir, { recursive: true, force: true });
 }

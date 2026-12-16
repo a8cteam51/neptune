@@ -3,7 +3,7 @@
   "productName": "Neptune",
   "version": "0.1.0",
   "private": true,
-  "description": "A Mac window for the html-to-block-theme plugin: checks what it needs, takes a folder of HTML, and runs the build in your own Claude Code.",
+  "description": "A Mac window for the html-to-block-theme plugin: checks what it needs, takes a design or a live site's address, and runs the build in your own Claude Code.",
   "main": "./out/main/index.js",
   "type": "module",
   "scripts": {

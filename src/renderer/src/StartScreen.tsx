@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
-import { fromFigma, makesTheme, type Answers, type Check, type Design, type DesignResult, type FixState, type Output, type Question, type RecentBuild, type Route, type Site } from '@shared/types';
+import { makesTheme, sourceOf, type Answers, type Check, type Design, type DesignResult, type FixState, type LiveAnswers, type Output, type Question, type RecentBuild, type Route, type Site } from '@shared/types';
 import { reason } from './App';
 import { count, FixSheet, MacButton, MacSheet, SetupNeeded } from './Checks';
-import { Icon } from './Icons';
+import { Icon, SOURCE_ICON } from './Icons';
 import { Questions } from './Questions';
 
 const NEW = 'new';
-export const ROUTES: { route: Route; label: string; drop: string; does: string }[] = [
-  { route: 'html-to-theme', label: 'HTML to theme', drop: 'Drop a folder of HTML pages', does: 'Claude turns it into a WordPress block theme on a Studio site.' },
-  { route: 'fig-to-html', label: 'Figma to HTML', drop: 'Drop a Figma file', does: 'Claude writes HTML pages and design notes from it, in a folder.' },
-  { route: 'fig-to-theme', label: 'Figma to theme', drop: 'Drop a Figma file', does: 'Claude writes HTML pages from it, then turns them into a block theme on a Studio site.' },
+export const ROUTES: { route: Route; label: string; ask: string; does: string }[] = [
+  { route: 'html-to-theme', label: 'HTML to theme', ask: 'Drop a folder of HTML pages', does: 'Claude turns it into a WordPress block theme on a Studio site.' },
+  { route: 'url-to-theme', label: 'URL to theme', ask: 'Enter the address of a site', does: 'Claude copies its pages to this Mac, then rebuilds them as a WordPress block theme on a Studio site.' },
+  { route: 'fig-to-html', label: 'Figma to HTML', ask: 'Drop a Figma file', does: 'Claude writes HTML pages and design notes from it, in a folder.' },
+  { route: 'fig-to-theme', label: 'Figma to theme', ask: 'Drop a Figma file', does: 'Claude writes HTML pages from it, then turns them into a block theme on a Studio site.' },
 ];
 const labelOf = (route: Route) => ROUTES.find((item) => item.route === route)!.label;
 const AT: Record<RecentBuild['phase'], string> = {
   'not-started': 'Not started', read: 'Stopped while reading the Figma file', write: 'Stopped while writing the pages', notes: 'Stopped while writing the design notes',
-  'test-pages': 'Stopped while testing the pages', blueprint: 'Stopped while planning the theme', foundation: 'Stopped while setting up styles', build: 'Stopped while building the pages',
+  'test-pages': 'Stopped while testing the pages', copy: "Stopped while copying the site's pages", blueprint: 'Stopped while planning the theme', foundation: 'Stopped while setting up styles', build: 'Stopped while building the pages',
   verify: 'Stopped while comparing with the design', kosh: 'Stopped while testing', done: 'Finished',
 };
 
@@ -26,6 +27,9 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
   const [recent, setRecent] = useState<RecentBuild[]>([]);
   const [design, setDesign] = useState<Design | null>(null);
   const [frames, setFrames] = useState('');
+  const [address, setAddress] = useState('');
+  const [finding, setFinding] = useState(false);
+  const [live, setLive] = useState<LiveAnswers>({ pages: '', fonts: 'stand-in', faults: 'fix' });
   const [output, setOutput] = useState<Output | null>(null);
   const [site, setSite] = useState(NEW);
   const [siteName, setSiteName] = useState('');
@@ -56,7 +60,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
     setError('');
     const { kind, dir, name } = result.design;
     // What was given says what it can become.
-    if ((kind === 'figma') !== fromFigma(route)) setRoute(kind === 'figma' ? 'fig-to-theme' : 'html-to-theme');
+    if (kind !== sourceOf(route)) setRoute(kind === 'figma' ? 'fig-to-theme' : 'html-to-theme');
     setDesign(result.design);
     setSiteName(name);
     setOutput(null);
@@ -65,17 +69,23 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
   const choose = (next: Route) => {
     setRoute(next);
     setError('');
-    if (design && (design.kind === 'figma') !== fromFigma(next)) setDesign(null);
+    if (design && design.kind !== sourceOf(next)) setDesign(null);
   };
-  const figma = fromFigma(route);
+  const find = async () => {
+    setError('');
+    setFinding(true);
+    try { take(await window.app.inspectAddress(address)); } catch (problem) { setError(reason(problem)); } finally { setFinding(false); }
+  };
+  const source = sourceOf(route);
+  const figma = source === 'figma';
   const theme = makesTheme(route);
   // A design can be dropped anywhere on the window, and replaces the one chosen.
-  const dragging = (event: DragEvent) => { event.preventDefault(); if (!starting && event.dataTransfer.types.includes('Files')) setOver(true); };
+  const dragging = (event: DragEvent) => { event.preventDefault(); if (!starting && !finding && event.dataTransfer.types.includes('Files')) setOver(true); };
   const drop = async (event: DragEvent) => {
     event.preventDefault();
     setOver(false);
     const file = event.dataTransfer.files[0];
-    if (file && !starting) take(await window.app.inspectDesign(window.app.pathForFile(file)));
+    if (file && !starting && !finding) take(await window.app.inspectDesign(window.app.pathForFile(file)));
   };
   const begin = async (words: string, work: () => Promise<void>) => {
     setError('');
@@ -97,14 +107,14 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
   const start = () => begin(!theme ? 'Starting…' : chosen ? 'Starting the site…' : 'Making the site…', () => window.app.startBuild({
     route, designDir: design!.dir, notes, auto, answers: theme ? answers : {},
     site: !theme ? { output: output!.dir } : chosen ? { path: chosen.path } : { create: siteName.trim() },
-    ...(figma ? { figma: { frames } } : {}),
+    ...(figma ? { figma: { frames } } : source === 'url' ? { live } : {}),
   }));
-  const { drop: dropWords, does } = ROUTES.find((item) => item.route === route)!;
+  const { ask, does } = ROUTES.find((item) => item.route === route)!;
 
   return (
     <div className="start" onDragEnter={dragging} onDragOver={dragging} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOver(false); }} onDrop={(event) => void drop(event)}>
       <header className="toolbar">
-        <fieldset className="routes" disabled={!!starting}>
+        <fieldset className="routes" disabled={!!starting || finding}>
           <legend className="unseen">What to make</legend>
           {ROUTES.map((item) => (
             <label key={item.route}><input type="radio" name="route" value={item.route} checked={route === item.route} onChange={() => choose(item.route)} /><span>{item.label}</span></label>
@@ -113,7 +123,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
         <MacButton checks={checks && neededFor(route)} onOpen={() => setMac(true)} />
       </header>
 
-      <form className="body" onSubmit={(event) => { event.preventDefault(); if (canStart) void start(); }}>
+      <form className="body" onSubmit={(event) => { event.preventDefault(); if (canStart) void start(); else if (!design && source === 'url' && address.trim() && !finding) void find(); }}>
         <div className="scroll">
           <div className={`column${design ? '' : ' empty'}`}>
             <h1 className="unseen">Start a run</h1>
@@ -121,7 +131,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
 
             {design ? (
               <div className="design">
-                <Icon name={design.kind === 'figma' ? 'file' : 'folder'} className="large" />
+                <Icon name={SOURCE_ICON[design.kind]} className="large" />
                 <div className="what">
                   <strong>{design.name}</strong>
                   {design.kind === 'html' && <p>{[count(design.pages.length, 'page'), count(design.stylesheets, 'stylesheet'), count(design.images, 'image')].join(', ')}{design.isPackage ? ', with design notes' : ''}</p>}
@@ -130,10 +140,21 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
                 </div>
                 <button type="button" disabled={!!starting} onClick={() => setDesign(null)}>Change</button>
               </div>
+            ) : source === 'url' ? (
+              <div className="drop typed">
+                <Icon name="site" className="large" />
+                <h2><label htmlFor="address">{ask}</label></h2>
+                <p>{does}</p>
+                <div className="address">
+                  <input id="address" value={address} disabled={finding} placeholder="example.com" spellCheck={false} autoFocus aria-describedby="address-hint" onChange={(event) => setAddress(event.target.value)} />
+                  <button type="submit" disabled={!address.trim() || finding}>{finding ? 'Looking…' : 'Continue'}</button>
+                </div>
+                <p className="soft" id="address-hint">Use a site you own, or have permission to rebuild.</p>
+              </div>
             ) : (
               <div className="drop">
-                <Icon name={figma ? 'file' : 'folder'} className="large" />
-                <h2>{dropWords}</h2>
+                <Icon name={SOURCE_ICON[source]} className="large" />
+                <h2>{ask}</h2>
                 <p>{does}</p>
                 <button type="button" onClick={() => void window.app.pickDesign(route).then(take)}>{figma ? 'Choose a file…' : 'Choose a folder…'}</button>
                 {figma && <p className="soft">In Figma: File → Save local copy</p>}
@@ -159,6 +180,35 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
                       {output.hasPages && <p className="hint">This folder has pages from an earlier run. Claude adds to them.</p>}
                     </div>
                   )}
+                </div>
+              </section>
+            )}
+
+            {design && source === 'url' && (
+              <section aria-labelledby="live-title">
+                <h2 id="live-title">From the live site</h2>
+                <div className="group">
+                  <div className="row">
+                    <label htmlFor="pages">Pages to rebuild</label>
+                    <input id="pages" value={live.pages} disabled={!!starting} placeholder="Let me choose from a list" aria-describedby="pages-hint" onChange={(event) => setLive({ ...live, pages: event.target.value })} />
+                    <p className="hint" id="pages-hint">Such as: home, about, the blog and one post. Left empty, Claude lists what the site has and asks you in its first few minutes, so stay until it has.</p>
+                  </div>
+                  <div className="row">
+                    <label htmlFor="fonts">Paid fonts</label>
+                    <select id="fonts" value={live.fonts} disabled={!!starting} aria-describedby="fonts-hint" onChange={(event) => setLive({ ...live, fonts: event.target.value as LiveAnswers['fonts'] })}>
+                      <option value="stand-in">Use the closest free font</option>
+                      <option value="copy">Copy them: I have the licence</option>
+                    </select>
+                    <p className="hint" id="fonts-hint">Free fonts, such as Google's, are copied either way.</p>
+                  </div>
+                  <div className="row">
+                    <label htmlFor="faults">Faults in the original</label>
+                    <select id="faults" value={live.faults} disabled={!!starting} aria-describedby="faults-hint" onChange={(event) => setLive({ ...live, faults: event.target.value as LiveAnswers['faults'] })}>
+                      <option value="fix">Fix them</option>
+                      <option value="copy">Copy the site exactly</option>
+                    </select>
+                    <p className="hint" id="faults-hint">Broken markup, styles that clash and gaps in accessibility. The report lists what was fixed.</p>
+                  </div>
                 </div>
               </section>
             )}
@@ -213,7 +263,7 @@ export function StartScreen({ fix }: { fix: FixState | null }) {
                 <ul className="group">
                   {recent.map((item) => (
                     <li key={item.id} className={item.exists ? '' : 'gone'}>
-                      <Icon name={item.exists ? (fromFigma(item.route) ? 'file' : 'folder') : 'alert'} />
+                      <Icon name={item.exists ? SOURCE_ICON[sourceOf(item.route)] : 'alert'} />
                       <div className="what">
                         <strong>{item.siteName}</strong>
                         <p>{labelOf(item.route)}. {item.exists ? `${AT[item.phase]}.` : `The ${makesTheme(item.route) ? 'site' : 'folder'} is gone: it was moved or deleted.`}

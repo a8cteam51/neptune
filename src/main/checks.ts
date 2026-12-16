@@ -14,7 +14,7 @@ const FIGMA_PLUGIN = { id: 'fig-plugin', name: 'fig-to-html', floor: '0.7.0' } a
 // fig-to-html's reader needs 22.15.
 const NODE_FLOOR = '22.15.0';
 
-const THEME: Route[] = ['html-to-theme', 'fig-to-theme'];
+const THEME: Route[] = ['html-to-theme', 'url-to-theme', 'fig-to-theme'];
 const FIGMA: Route[] = ['fig-to-html', 'fig-to-theme'];
 
 /** The plugins' versions on GitHub, by name. Empty when they cannot be read. */

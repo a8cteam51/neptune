@@ -1,7 +1,7 @@
 /** How far a run is, from what the plugins write: a theme's build in <site>/.h2bt/, a Figma file's pages in their folder. This only reads. */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fromFigma, makesTheme, type Build, type PageState, type Progress } from '@shared/types';
+import { fromFigma, makesTheme, sourceOf, type Build, type PageState, type Progress } from '@shared/types';
 
 const PHASES = ['blueprint', 'foundation', 'build', 'verify', 'kosh', 'done'] as const;
 
@@ -54,6 +54,8 @@ export function readProgress(record: Build): Progress {
     phase = readDesign(record);
     if (phase === 'done' && makesTheme(route)) phase = kosh ? 'test-pages' : 'notes';
   }
+  // The plugin starts planning once it has sorted the pages it copied.
+  if (sourceOf(route) === 'url' && phase === 'blueprint' && !existsSync(file('analysis/groups.json'))) phase = 'copy';
   let blueprint = '';
   if (own) try { blueprint = readFileSync(file('blueprint.md'), 'utf8'); } catch { /* not written yet */ }
   // The builder's name may be the agent's own ("build-home"), so it is matched loosely to the page it builds.

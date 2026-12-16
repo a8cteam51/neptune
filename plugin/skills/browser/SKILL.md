@@ -14,7 +14,7 @@ Use no other browser for the build: not Claude in Chrome, Chrome DevTools, Playw
 | The guides name | Call | Notes |
 |---|---|---|
 | `tabs_context_mcp` | `mcp__neptune__status {}` | Not needed before the other tools. It also lists the page's frames, by name and URL. |
-| `tabs_create_mcp`, `navigate`; DevTools `new_page` | `mcp__neptune__navigate {url}` | Returns the final URL and the HTTP status. Only `localhost` and `127.0.0.1` addresses load. |
+| `tabs_create_mcp`, `navigate`; DevTools `new_page` | `mcp__neptune__navigate {url}` | Returns the final URL and the HTTP status. Only `localhost` and `127.0.0.1` addresses load and, when the run rebuilds a live site, that site's own. |
 | `tabs_close_mcp` | none | Nothing to close. |
 | `javascript_tool`; DevTools `evaluate_script` | `mcp__neptune__evaluate {expression, frame?}` | Top-level `await` works. Results come back whole up to 50,000 characters. One call runs for 120 seconds at most: split long sweeps. |
 | `computer` `screenshot` | `mcp__neptune__screenshot {}` | The viewport. `fullPage: true` takes the whole document. |
@@ -35,6 +35,14 @@ Use no other browser for the build: not Claude in Chrome, Chrome DevTools, Playw
 - `page-audit.js` goes to `evaluate` as its `expression`.
 - fig-to-html's reader draws the frames' pictures with a browser of its own. That is not this one, and needs nothing from you.
 - A run with no Studio site has no wp-admin: what is said below about signing in and the editors does not apply.
+
+## A live site
+
+Only when the first message names a live site to rebuild:
+
+- The site's own pages open here, so that a mirrored page can be compared with the live one, as the live site guide asks: one after the other, at the same width, because there is one page. Only its exact host opens: `www.example.com` is not `example.com`. What a page loads from other hosts still loads.
+- Look, and change nothing. A request other than GET, HEAD or OPTIONS to any address off this Mac is refused, and so is a web socket, and the console says so. A link can act as well, such as one that adds to a cart: do not press it, on the live page or on its copy.
+- Each load counts as a visit in the site's statistics. Open a live page once, and do everything else on the mirror.
 
 ## Steps written for Claude in Chrome
 
