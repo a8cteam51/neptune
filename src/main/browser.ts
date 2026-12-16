@@ -107,7 +107,8 @@ export class Browser {
   private refused = '';
   private readonly timer = setInterval(() => void this.takePicture(), PICTURE_MS);
 
-  constructor(partition: string, private readonly onPicture: (picture: BrowserPicture) => void) {
+  /** `live` is the address of a site being rebuilt: its pages can be looked at as well, and nothing can be sent to it. */
+  constructor(partition: string, private readonly onPicture: (picture: BrowserPicture) => void, private readonly live?: string) {
     this.view = new WebContentsView({
       webPreferences: {
         partition,
@@ -129,17 +130,23 @@ export class Browser {
     session.setPermissionRequestHandler((_wc, _permission, answer) => answer(false));
     session.removeAllListeners('will-download');
     session.on('will-download', (event, item) => { event.preventDefault(); this.log(`[download refused] ${item.getURL()}`); });
+    // A live site is only read: a form or a script on it must not place an order or write to somebody. Kept off when there is none.
+    session.webRequest.onBeforeRequest(live ? ({ method, url }, answer) => {
+      const cancel = !/^(GET|HEAD|OPTIONS)$/i.test(method) && !isLoopback(url);
+      if (cancel) this.log(`[${method} refused] ${url}`);
+      answer({ cancel });
+    } : null);
     // A page's "Leave site?" prompt is skipped: the page unloads and nothing is saved.
     this.wc.on('will-prevent-unload', (event) => event.preventDefault());
-    // A loopback page that asks for a window of its own opens here instead.
+    // A page that asks for a window of its own opens here instead.
     this.wc.setWindowOpenHandler(({ url }) => {
-      if (isLoopback(url)) setImmediate(() => void this.navigate(url).catch(() => {}));
+      if (this.allows(url)) setImmediate(() => void this.navigate(url).catch(() => {}));
       return { action: 'deny' };
     });
-    // Claude uses this browser without asking, so a link, a script or a redirect cannot take it off this Mac either.
+    // Claude uses this browser without asking, so a link, a script or a redirect cannot take it elsewhere either.
     // What a page shows inside itself, such as a video from elsewhere, still loads.
     const stay = (event: { url: string; isMainFrame: boolean; preventDefault(): void }) => {
-      if (!event.isMainFrame || isLoopback(event.url)) return;
+      if (!event.isMainFrame || this.allows(event.url)) return;
       event.preventDefault();
       this.refused = event.url;
       this.log(`[navigation refused] ${event.url}`);
@@ -153,6 +160,15 @@ export class Browser {
     this.wc.on('render-process-gone', (_event, details) => this.log(`[crashed] the page's renderer stopped (${details.reason}); navigate to load a page again`));
     this.ready = this.attach();
     this.ready.catch(() => {});
+  }
+
+  /** Whether Claude may open this address: a page on this Mac, or one of the site being rebuilt. */
+  allows(url: string): boolean {
+    return isLoopback(url) || (!!this.live && /^https?:/i.test(url) && URL.canParse(url) && new URL(url).host === new URL(this.live).host);
+  }
+
+  get only(): string {
+    return `This browser loads only pages served on this Mac, at localhost or 127.0.0.1${this.live ? `, and those of ${new URL(this.live).host}` : ''}.`;
   }
 
   private async attach(): Promise<void> {
@@ -193,7 +209,7 @@ export class Browser {
       // ERR_ABORTED: a script redirect or another navigation replaced this one, which is not a failure.
       // Electron names it in `code` or `errno` (-3); the message does not always carry the name.
       const { code, errno } = (error ?? {}) as { code?: string; errno?: number };
-      if (this.refused) throw new Error(`That address leads to ${this.refused}, which is not on this Mac, so it was not opened.`);
+      if (this.refused) throw new Error(`That address leads to ${this.refused}, so it was not opened. ${this.only}`);
       if (message === 'still loading' || code === 'ERR_ABORTED' || errno === -3 || /ERR_ABORTED|\(-3\) loading/.test(message)) return;
       throw new Error(message.replace(/^Error invoking remote method.*?: /, ''));
     }

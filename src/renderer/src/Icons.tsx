@@ -18,6 +18,8 @@ const PATHS = {
 } as const;
 
 export type IconName = keyof typeof PATHS;
+/** What a run starts from. */
+export const SOURCE_ICON = { html: 'folder', url: 'site', figma: 'file' } as const;
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {
   return (

@@ -1,8 +1,9 @@
 /** What the window and the main process say to each other. */
 
 /** What a run starts from, and what it ends with. */
-export type Route = 'html-to-theme' | 'fig-to-html' | 'fig-to-theme';
-export const fromFigma = (route: Route) => route !== 'html-to-theme';
+export type Route = 'html-to-theme' | 'url-to-theme' | 'fig-to-html' | 'fig-to-theme';
+export const sourceOf = (route: Route): Design['kind'] => (route === 'html-to-theme' ? 'html' : route === 'url-to-theme' ? 'url' : 'figma');
+export const fromFigma = (route: Route) => sourceOf(route) === 'figma';
 export const makesTheme = (route: Route) => route !== 'fig-to-html';
 
 export interface Check {
@@ -19,10 +20,10 @@ export interface Check {
 }
 
 export interface Design {
-  kind: 'html' | 'figma';
+  kind: 'html' | 'url' | 'figma';
   /** What the person gave. */
   picked: string;
-  /** What the plugin is given: the folder that holds the pages or, for Figma, the .fig file or the folder it was unzipped into. */
+  /** What the plugin is given: the folder that holds the pages, a live site's address or, for Figma, the .fig file or the folder it was unzipped into. */
   dir: string;
   /** `dir` as a person would write it, with ~ for their home folder. */
   shown: string;
@@ -63,6 +64,15 @@ export interface FigmaAnswers {
   frames: string;
 }
 
+/** What a live site leaves to the person. */
+export interface LiveAnswers {
+  /** The pages to rebuild, as the person names them. Empty to choose from the list Claude makes. */
+  pages: string;
+  /** Whether the theme may ship the site's paid fonts. */
+  fonts: 'stand-in' | 'copy';
+  faults: 'fix' | 'copy';
+}
+
 /** Where the pages of a Figma file go when no site is made from them. */
 export interface Output {
   dir: string;
@@ -77,6 +87,7 @@ export interface BuildRequest {
   /** An existing site's folder, a name for a new one or, with no theme to build, the folder the pages go in. */
   site: { path: string } | { create: string } | { output: string };
   figma?: FigmaAnswers;
+  live?: LiveAnswers;
   notes: string;
   answers: Answers;
   /** Claude Code's auto mode: routine commands run without asking. */
@@ -94,6 +105,7 @@ export interface Build {
   /** Empty when there is no site. */
   siteUrl: string;
   figma?: FigmaAnswers;
+  live?: LiveAnswers & { newSite: boolean };
   /** Whether Kosh was there to test the pages when the run started. */
   kosh?: boolean;
   auto: boolean;
@@ -107,8 +119,8 @@ export type Activity = 'starting' | 'working' | 'needs-you' | 'waiting' | 'error
 
 export type PageState = 'pending' | 'building' | 'done' | 'recheck';
 export interface Progress {
-  /** The first four are for a Figma file, the rest for a theme. */
-  phase: 'not-started' | 'read' | 'write' | 'notes' | 'test-pages' | 'blueprint' | 'foundation' | 'build' | 'verify' | 'kosh' | 'done';
+  /** The first four are for a Figma file, `copy` is for a live site, the rest are for a theme. */
+  phase: 'not-started' | 'read' | 'write' | 'notes' | 'test-pages' | 'copy' | 'blueprint' | 'foundation' | 'build' | 'verify' | 'kosh' | 'done';
   pages: { name: string; state: PageState }[];
   kosh: string | null;
   koshInstalled: boolean | null;
@@ -153,6 +165,7 @@ export interface Api {
   /** The folder for a Figma file's pages: beside the file, or in the folder given. */
   output(design: string, parent?: string): Promise<Output>;
   inspectDesign(path: string): Promise<DesignResult>;
+  inspectAddress(typed: string): Promise<DesignResult>;
   sites(): Promise<Site[]>;
   questions(): Promise<Question[]>;
   recent(): Promise<RecentBuild[]>;
@@ -175,7 +188,7 @@ export interface Api {
 }
 
 export const METHODS = [
-  'checks', 'runFix', 'closeFix', 'pickDesign', 'pickFolder', 'output', 'inspectDesign', 'sites', 'questions', 'recent', 'forget',
+  'checks', 'runFix', 'closeFix', 'pickDesign', 'pickFolder', 'output', 'inspectDesign', 'inspectAddress', 'sites', 'questions', 'recent', 'forget',
   'startBuild', 'resumeBuild', 'stopBuild', 'leaveBuild', 'current', 'open', 'openLink',
   'terminalAttach', 'terminalInput', 'terminalResize',
 ] as const;

@@ -1,7 +1,7 @@
 /** What Claude can do in the browser. The neptune:browser skill (plugin/) says how the plugin's guides map onto these. */
 import { lstatSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, sep } from 'node:path';
-import { isLoopback, type Browser, type Emulation } from './browser';
+import type { Browser, Emulation } from './browser';
 import type { Tool, ToolResult } from './mcp';
 
 const EVALUATE_LIMIT = 50_000;
@@ -81,15 +81,15 @@ export function browserTools(browser: Browser, folder: string): Tool[] {
   return [
     {
       name: 'navigate',
-      description: 'Load a page in the browser and wait for its load event (up to 45 seconds). Only addresses on this Mac (localhost, 127.0.0.1) are loaded. Returns the final URL after redirects, the page title and the HTTP status of the main document (a 404 page still loads, so read the status). '
+      description: 'Load a page in the browser and wait for its load event (up to 45 seconds). Only addresses on this Mac (localhost, 127.0.0.1) are loaded and, in a run that rebuilds a live site, that site\'s. Returns the final URL after redirects, the page title and the HTTP status of the main document (a 404 page still loads, so read the status). '
         + 'There is one page: this replaces whatever is in it. It loads again when the address is the one already open. '
         + 'Page dialogs never show: alert() does nothing, confirm() returns false, prompt() throws. A page\'s "Leave site?" prompt is skipped without saving.',
       properties: { url: str('Address to load, e.g. http://localhost:8881/about/ or a harness URL.') },
       required: ['url'],
       async run({ url }: { url: string }) {
-        // Claude may use this browser without asking, so it opens no file and nothing on the web.
+        // Claude may use this browser without asking, so it opens no file, and nothing on the web but a site being rebuilt.
         const address = /^[a-z][a-z0-9+.-]*:\/\//i.test(url.trim()) ? url.trim() : `http://${url.trim()}`;
-        if (!isLoopback(address)) throw new Error('This browser loads only pages served on this Mac, at localhost or 127.0.0.1.');
+        if (!browser.allows(address)) throw new Error(browser.only);
         await browser.navigate(address);
         const now = browser.status();
         return text(`${now.loading ? 'Still loading after 45 s' : 'Loaded'}: ${now.url}\nTitle: ${now.title || '(none)'}\nHTTP status: ${browser.httpStatus ?? 'none (the load failed)'}`);

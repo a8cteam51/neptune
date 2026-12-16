@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fromFigma, makesTheme, type Activity, type Answers, type Api, type BrowserPicture, type Build, type BuildRequest, type BuildState, type Check, type FixState, type RecentBuild, type TerminalName } from '@shared/types';
+import { fromFigma, makesTheme, sourceOf, type Activity, type Answers, type Api, type BrowserPicture, type Build, type BuildRequest, type BuildState, type Check, type FixState, type RecentBuild, type TerminalName } from '@shared/types';
+import { inspectAddress } from './address';
 import { Browser } from './browser';
 import { browserTools } from './browser-tools';
 import { runChecks } from './checks';
@@ -62,7 +63,7 @@ function closeBrowser(): void {
 /** Opens it, signed in to the site if there is one, and gives what `claude` needs to find it. */
 async function openBrowser(record: Build): Promise<{ flags: string[]; allow: string[]; options: Answers }> {
   closeBrowser();
-  const page = new Browser('persist:build', show);
+  const page = new Browser('persist:build', show, sourceOf(record.route) === 'url' ? record.designDir : undefined);
   const server = await serveTools(SERVER, browserTools(page, record.sitePath)).catch((error) => { page.dispose(); throw error; });
   browser = { browser: page, close: () => { server.close(); page.dispose(); } };
   // Studio signs in whoever opens this address on this Mac. When it does not, Claude finds the sign-in page and says so.
@@ -114,8 +115,8 @@ async function launch(record: Build, args: string[]): Promise<void> {
   const { model, effort } = await sessionModel();
   const env = await shellEnv();
   const own = await openBrowser(record);
-  // A folder Claude reads from. A .fig is read by the plugin's own script.
-  const folders = [record.designDir].filter((path) => !/\.fig$/i.test(path));
+  // A folder Claude reads from. A .fig is read by the plugin's own script, and a live site is copied into the Studio site's folder.
+  const folders = [record.designDir].filter((path) => sourceOf(record.route) !== 'url' && !/\.fig$/i.test(path));
   // The design is read where it is. A rule to read it is enough, and less than --add-dir, which asks about the folder at every
   // start, does not report that it is asking, and lets Claude write there.
   // The answers stand in for the plugin's settings in this session only: the person's own settings are not written to.
@@ -173,18 +174,37 @@ const figmaMessage = (record: Build) => {
   ].join('\n\n');
 };
 
-const firstMessage = (record: Build) => fromFigma(record.route) ? figmaMessage(record) : [
+/** Answers what html-to-block-theme's guide for live sites asks before it copies one (its § What to ask, and when). */
+const liveMessage = (record: Build) => {
+  const { pages, fonts, faults, newSite } = record.live!;
+  return [
+    `/html-to-block-theme:html-to-block-theme Rebuild the live site at "${record.designDir}" as a WordPress block theme on my Studio site "${record.siteName}", which is at "${record.sitePath}".`,
+    [
+      'My answers to what you ask about a live site:',
+      `- Views in scope: ${pages.trim() || 'not chosen yet. Before the mirror is made, list the distinct views the site has and let me choose.'}`,
+      '- Production beyond its public pages: not to be read.',
+      `- Licensed fonts: ${fonts === 'copy' ? 'copy them into the theme. I have the licence for that.' : 'do not put them in the theme. Use the closest free font for each, and name both in the report. A font whose licence allows it can be copied.'}`,
+      "- Script-driven behaviour: what happens in the page alone (menus, sliders, accordions) is in scope. What needs the site's server or depends on the visitor (accounts, a cart, a search service) is not, unless I say so below, so there is no application code to place.",
+      `- Defects of the original: ${faults === 'copy' ? 'copy the site exactly as it is.' : 'fix them.'}`,
+      `- The build site: ${newSite ? 'new and empty, not a copy of production.' : 'one I already had. If it looks like a copy of the live site, ask me before the mirror is made.'}`,
+    ].join('\n'),
+    record.notes.trim(),
+  ].filter(Boolean).join('\n\n');
+};
+
+const firstMessage = (record: Build) => fromFigma(record.route) ? figmaMessage(record) : sourceOf(record.route) === 'url' ? liveMessage(record) : [
   `/html-to-block-theme:html-to-block-theme Build a WordPress block theme from the HTML design in "${record.designDir}" on my Studio site "${record.siteName}", which is at "${record.sitePath}".`,
   record.notes.trim(),
 ].filter(Boolean).join('\n\n');
 
 async function startBuild(request: BuildRequest): Promise<void> {
   await exclusively(async () => {
-    const design = inspectDesign(request.designDir);
-    if (!design.ok) throw new Error(design.error);
     const { route, figma } = request;
+    const design = sourceOf(route) === 'url' ? await inspectAddress(request.designDir) : inspectDesign(request.designDir);
+    if (!design.ok) throw new Error(design.error);
+    const live = request.live && { ...request.live, newSite: 'create' in request.site };
     const { dir: designDir, name } = design.design;
-    const shared = { id: randomUUID(), route, designDir, figma, auto: request.auto, notes: request.notes, kosh: await hasKosh(), startedAt: new Date().toISOString() };
+    const shared = { id: randomUUID(), route, designDir, figma, live, auto: request.auto, notes: request.notes, kosh: await hasKosh(), startedAt: new Date().toISOString() };
     if ('output' in request.site) {
       const sitePath = request.site.output;
       mkdirSync(sitePath, { recursive: true });
@@ -268,6 +288,7 @@ const handlers: Omit<Api, 'on' | 'pathForFile'> = {
   },
   async output(design, parent) { return outputFor(design, parent); },
   async inspectDesign(path) { return inspectDesign(path); },
+  inspectAddress,
   sites: listSites,
   async questions() {
     const { answers } = remembered();

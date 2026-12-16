@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fromFigma, makesTheme, type Activity, type Api, type BrowserPicture, type BuildState, type Progress, type Route } from '@shared/types';
+import { fromFigma, makesTheme, sourceOf, type Activity, type Api, type BrowserPicture, type BuildState, type Progress, type Route } from '@shared/types';
 import { Divider, useSplit } from './Divider';
 import { Icon, type IconName } from './Icons';
 import { Sheet } from './Sheet';
@@ -12,6 +12,7 @@ const DESIGN: { phase: Progress['phase']; label: string }[] = [
   { phase: 'notes', label: 'Write the design notes' },
   { phase: 'test-pages', label: 'Test the pages' },
 ];
+const COPY: typeof DESIGN = [{ phase: 'copy', label: "Copy the site's pages" }];
 const THEME: typeof DESIGN = [
   { phase: 'blueprint', label: 'Plan the theme' },
   { phase: 'foundation', label: 'Set up styles' },
@@ -19,7 +20,7 @@ const THEME: typeof DESIGN = [
   { phase: 'verify', label: 'Compare with the design' },
   { phase: 'kosh', label: 'Test and fix' },
 ];
-const ORDER: Progress['phase'][] = ['not-started', 'read', 'write', 'notes', 'test-pages', 'blueprint', 'foundation', 'build', 'verify', 'kosh', 'done'];
+const ORDER: Progress['phase'][] = ['not-started', 'read', 'write', 'notes', 'test-pages', 'copy', 'blueprint', 'foundation', 'build', 'verify', 'kosh', 'done'];
 const PAGE_WORDS = { pending: '', building: 'building', done: 'done', recheck: 'checking again' };
 
 type Open = Parameters<Api['open']>[0];
@@ -76,7 +77,7 @@ export function BuildScreen({ state, picture }: { state: BuildState; picture: Br
   const finished = progress.phase === 'done' && activity !== 'working';
   const busy = activity === 'working' || activity === 'starting';
   const at = ORDER.indexOf(progress.phase);
-  const stages = [...(fromFigma(build.route) ? DESIGN : []), ...(theme ? THEME : [])].filter(({ phase }) => (phase !== 'kosh' && phase !== 'test-pages') || progress.koshInstalled !== false);
+  const stages = [...(fromFigma(build.route) ? DESIGN : []), ...(sourceOf(build.route) === 'url' ? COPY : []), ...(theme ? THEME : [])].filter(({ phase }) => (phase !== 'kosh' && phase !== 'test-pages') || progress.koshInstalled !== false);
   const step = stages.findIndex(({ phase }) => ORDER.indexOf(phase) === at);
   const built = progress.pages.filter((page) => page.state === 'done').length;
   const opens: { what: Open; label: string; icon: IconName }[] = [
